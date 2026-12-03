@@ -6,7 +6,15 @@ import { isLocalDemoEnabled, localDemoList } from '../../services/localDemo';
 
 const storageKey = 'masjid-selected-mosque';
 
-export type MosqueOption = { id: string; name: string; registration_number: string | null };
+export type MosqueOption = {
+  id: string;
+  name: string;
+  mosque_code?: string;
+  registration_number: string | null;
+  address?: string | null;
+  area_path_en?: string | null;
+  area_path_ur?: string | null;
+};
 type MosqueScopeValue = {
   mosqueId: string;
   mosques: MosqueOption[];
@@ -34,9 +42,35 @@ export function MosqueScopeProvider({ children }: { children: ReactNode }) {
     queryKey: ['mosque-options', demo, session?.user.id],
     queryFn: async () => {
       if (demo) {
-        return localDemoList('mosque_registrations', {
+        const registeredMosques = localDemoList('mosque_registrations', {
           page: 0, pageSize: 1000, search: '', sortBy: 'name', sortDirection: 'asc', searchFields: [],
-        }).rows as MosqueOption[];
+        }).rows;
+        const areas = localDemoList('administrative_areas', {
+          page: 0, pageSize: 1000, search: '', sortBy: 'name_en', sortDirection: 'asc', searchFields: [],
+        }).rows;
+        const areasById = new Map(areas.map((area) => [String(area.id), area]));
+        return registeredMosques.map((mosque) => {
+          let current = areasById.get(String(mosque.administrative_area_id ?? ''));
+          const seen = new Set<string>();
+          const areaPathEn: string[] = [];
+          const areaPathUr: string[] = [];
+          while (current && !seen.has(String(current.id))) {
+            seen.add(String(current.id));
+            if (typeof current.name_en === 'string') areaPathEn.unshift(current.name_en);
+            if (typeof current.name_ur === 'string' || typeof current.name_en === 'string') {
+              areaPathUr.unshift(String(current.name_ur || current.name_en));
+            }
+            current = current.parent_id ? areasById.get(String(current.parent_id)) : undefined;
+          }
+          return {
+            ...mosque,
+            mosque_code: typeof mosque.mosque_code === 'string' && mosque.mosque_code
+              ? mosque.mosque_code
+              : `DEMO-${String(mosque.id).replace(/[^a-zA-Z0-9]/g, '').toUpperCase()}`,
+            area_path_en: areaPathEn.join(' / ') || null,
+            area_path_ur: areaPathUr.join(' / ') || null,
+          };
+        }) as MosqueOption[];
       }
       requireSupabaseConfig();
       const { data, error } = await supabase.rpc('list_mosque_options');

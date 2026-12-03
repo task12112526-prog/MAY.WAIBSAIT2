@@ -3,21 +3,21 @@ import {
   AccountBalanceRounded, AccountBalanceWalletRounded, ArticleRounded, AssignmentRounded, BadgeRounded,
   AccountTreeRounded, CalendarMonthRounded, CampaignRounded, DashboardRounded, GroupsRounded,
   GavelRounded, HomeWorkRounded, LogoutRounded, MenuRounded, MosqueRounded, PeopleAltRounded,
-  PaymentsRounded, PersonAddAltRounded, PlaceRounded, ReceiptLongRounded, RequestQuoteRounded, ScheduleRounded,
+  PaymentsRounded, PersonAddAltRounded, PlaceRounded, ReceiptLongRounded, RequestQuoteRounded, ScheduleRounded, SearchRounded,
   VolunteerActivismRounded, WaterDropRounded, WorkHistoryRounded,
 } from '@mui/icons-material';
 import {
-  Alert, AppBar, Avatar, Box, Button, Divider, Drawer, FormControl, IconButton, List,
+  Alert, AppBar, Autocomplete, Avatar, Box, Button, Dialog, DialogContent, DialogTitle, Divider, Drawer, IconButton, List,
   ListItemButton, ListItemIcon, ListItemText, Menu, MenuItem, Toolbar, Tooltip, Typography,
-  Select, useMediaQuery, useTheme,
+  TextField, useMediaQuery, useTheme,
 } from '@mui/material';
 import { NavLink, Outlet, useLocation } from 'react-router-dom';
 import { useI18n } from '../i18n';
 import { useAuth } from '../features/auth/AuthProvider';
-import { disableLocalDemo, enableLocalDemo, isLocalDemoEnabled } from '../services/localDemo';
+import { disableLocalDemo, enableLocalDemo, isLocalDemoEnabled, localizeDemoText } from '../services/localDemo';
 import type { AppRole } from '../types';
 import { useQueryClient } from '@tanstack/react-query';
-import { useMosqueScope } from '../features/mosques/MosqueScope';
+import { useMosqueScope, type MosqueOption } from '../features/mosques/MosqueScope';
 
 type NavItem = { path: string; label: string; icon: ReactNode; roles: AppRole[] };
 type NavGroup = { title: string; items: NavItem[] };
@@ -30,6 +30,7 @@ const allRoles: AppRole[] = ['admin', 'mosque_manager', 'accountant', 'property_
 const navGroups: NavGroup[] = [
   { title: 'operations', items: [
     { path: '/', label: 'dashboard', icon: <DashboardRounded />, roles: allRoles },
+    { path: '/forms', label: 'allForms', icon: <AssignmentRounded />, roles: allRoles },
     { path: '/staff', label: 'staff', icon: <BadgeRounded />, roles: allStaff },
     { path: '/staff-interviews', label: 'staffInterviews', icon: <WorkHistoryRounded />, roles: allStaff },
     { path: '/mosques', label: 'mosqueRegistry', icon: <AccountTreeRounded />, roles: allStaff },
@@ -67,26 +68,114 @@ const navGroups: NavGroup[] = [
 
 function WorkspaceSidebar({ onNavigate }: { onNavigate: () => void }) {
   const { role } = useAuth();
-  const { t } = useI18n();
-  const visibleGroups = navGroups.map((group) => ({ ...group, items: group.items.filter((item) => role && item.roles.includes(role)) })).filter((group) => group.items.length);
-  return <Box sx={{ width: { xs: 260, sm: 276 }, height: '100%', display: 'flex', flexDirection: 'column', color: '#edf6f1', background: 'linear-gradient(165deg, #123f33 0%, #0e3028 58%, #102b25 100%)' }}>
+  const { t, locale } = useI18n();
+  const { mosqueId, mosques, isLoading: mosquesLoading, setMosqueId } = useMosqueScope();
+  const demo = isLocalDemoEnabled();
+  const queryClient = useQueryClient();
+  const [mosqueSearchOpen, setMosqueSearchOpen] = useState(false);
+  const [mosqueSearch, setMosqueSearch] = useState('');
+  const visibleGroups = navGroups
+    .map((group) => ({ ...group, items: group.items.filter((item) =>
+      role && item.roles.includes(role)
+      && (item.path === '/' || item.path === '/forms' || item.path === '/members')) }))
+    .filter((group) => group.items.length);
+  const selectedMosque = mosques.find((mosque) => mosque.id === mosqueId) ?? null;
+
+  function mosqueLocation(mosque: MosqueOption) {
+    const areaPath = locale === 'ur' ? mosque.area_path_ur || mosque.area_path_en : mosque.area_path_en || mosque.area_path_ur;
+    return [mosque.mosque_code, mosque.address ? localizeDemoText(mosque.address, demo ? locale : 'en') : null, areaPath]
+      .filter((part): part is string => Boolean(part?.trim()))
+      .join(' · ');
+  }
+
+  function chooseMosque(mosque: MosqueOption) {
+      setMosqueId(mosque.id);
+      void queryClient.invalidateQueries();
+      setMosqueSearchOpen(false);
+      setMosqueSearch('');
+      onNavigate();
+  }
+
+  return <Box sx={{ width: 276, height: '100%', display: 'flex', flexDirection: 'column', color: '#edf2fa', background: 'linear-gradient(165deg, #1d385f 0%, #142b4b 58%, #10213b 100%)' }}>
     <Box px={2.5} py={2.5}>
       <Box display="flex" alignItems="center" gap={1.35}>
-        <Box sx={{ width: 42, height: 42, display: 'grid', placeItems: 'center', borderRadius: 2.5, color: '#f5d992', bgcolor: 'rgba(255,255,255,.1)', border: '1px solid rgba(255,255,255,.14)' }}><MosqueRounded /></Box>
-        <Box><Typography fontWeight={800} lineHeight={1.2}>{t('brand')}</Typography><Typography variant="caption" sx={{ color: 'rgba(237,246,241,.64)' }}>{t('tagline')}</Typography></Box>
+        <Box sx={{ width: 42, height: 42, display: 'grid', placeItems: 'center', borderRadius: 2.5, color: '#f0d18a', bgcolor: 'rgba(255,255,255,.1)', border: '1px solid rgba(255,255,255,.14)' }}><MosqueRounded /></Box>
+        <Box><Typography fontWeight={800} lineHeight={1.2}>{t('brand')}</Typography><Typography variant="caption" sx={{ color: 'rgba(237,242,250,.64)' }}>{t('tagline')}</Typography></Box>
       </Box>
     </Box>
     <Divider sx={{ borderColor: 'rgba(237,246,241,.12)' }} />
+    {mosques.length > 0 && <Box sx={{ px: 1.5, py: 1.5 }}>
+      <Button
+        fullWidth
+        variant="outlined"
+        startIcon={<SearchRounded />}
+        onClick={() => setMosqueSearchOpen(true)}
+        sx={{
+          justifyContent: 'flex-start',
+          textAlign: 'start',
+          color: '#edf2fa',
+          borderColor: 'rgba(237,242,250,.32)',
+          px: 1.25,
+          py: 1,
+          '&:hover': { borderColor: '#f0d18a', bgcolor: 'rgba(255,255,255,.07)' },
+        }}
+      >
+        <Box minWidth={0} flex={1}>
+          <Typography variant="caption" component="span" sx={{ display: 'block', color: 'rgba(237,242,250,.68)' }}>{t('selectMosque')}</Typography>
+          <Typography component="span" sx={{ display: 'block', fontWeight: 700 }} noWrap>{selectedMosque?.name ?? t('searchMosque')}</Typography>
+          {selectedMosque && mosqueLocation(selectedMosque) && <Typography component="span" variant="caption" sx={{ display: 'block', color: 'rgba(237,242,250,.68)' }} noWrap>{mosqueLocation(selectedMosque)}</Typography>}
+        </Box>
+      </Button>
+      <Dialog
+        open={mosqueSearchOpen}
+        onClose={() => { setMosqueSearchOpen(false); setMosqueSearch(''); }}
+        fullWidth
+        maxWidth="sm"
+      >
+        <DialogTitle>{t('searchMosque')}</DialogTitle>
+        <DialogContent>
+          <Autocomplete
+            autoHighlight
+            options={mosques}
+            value={null}
+            inputValue={mosqueSearch}
+            loading={mosquesLoading}
+            openOnFocus
+            getOptionLabel={(mosque) => localizeDemoText(mosque.name, demo ? locale : 'en')}
+            isOptionEqualToValue={(option, value) => option.id === value.id}
+            filterOptions={(options, state) => {
+              const search = state.inputValue.trim().toLocaleLowerCase();
+              if (!search) return [];
+              return options.filter((mosque) => [mosque.name, localizeDemoText(mosque.name, demo ? locale : 'en'), mosque.mosque_code, mosque.address, mosque.area_path_en, mosque.area_path_ur]
+                .some((value) => value?.toLocaleLowerCase().includes(search)))
+                .slice(0, 50);
+            }}
+            onInputChange={(_, value) => setMosqueSearch(value)}
+            onChange={(_, mosque) => { if (mosque) chooseMosque(mosque); }}
+            noOptionsText={mosqueSearch.trim() ? t('noMosqueMatches') : t('typeToSearchMosque')}
+            loadingText={t('loading')}
+            renderOption={(props, mosque) => <li {...props} key={mosque.id}>
+              <Box minWidth={0}>
+                <Typography fontSize={14} fontWeight={700} noWrap>{localizeDemoText(mosque.name, demo ? locale : 'en')}</Typography>
+                {mosqueLocation(mosque) && <Typography variant="caption" sx={{ display: 'block', color: 'text.secondary', whiteSpace: 'normal' }}>{mosqueLocation(mosque)}</Typography>}
+              </Box>
+            </li>}
+            renderInput={(params) => <TextField {...params} autoFocus placeholder={t('searchMosque')} />}
+          />
+        </DialogContent>
+      </Dialog>
+    </Box>}
     <Box flex={1} overflow="auto" py={1.3}>{visibleGroups.map((group) => <Box key={group.title} mb={1.6}>
-      <Typography variant="overline" sx={{ color: 'rgba(237,246,241,.52)' }} px={2.7} fontWeight={750}>{t(group.title)}</Typography>
-      <List disablePadding sx={{ px: 1.1, mt: 0.35 }}>{group.items.map((item) => <ListItemButton key={item.path} component={NavLink} to={item.path} onClick={onNavigate} end={item.path === '/'} sx={{ borderRadius: 2.5, my: 0.3, minHeight: 44, color: 'rgba(237,246,241,.78)', transition: 'background-color .16s ease, color .16s ease, transform .16s ease', '&:hover': { bgcolor: 'rgba(255,255,255,.08)', color: '#fff', transform: 'translateX(-2px)' }, '&.active': { bgcolor: 'rgba(245,217,146,.16)', color: '#ffe5a7', boxShadow: 'inset -3px 0 #e3bd68', '& .MuiListItemIcon-root': { color: '#f5d992' } } }}>
-        <ListItemIcon sx={{ minWidth: 38, color: 'rgba(237,246,241,.62)' }}>{item.icon}</ListItemIcon><ListItemText primary={t(item.label)} primaryTypographyProps={{ fontSize: 13.5, fontWeight: 620 }} />
+      <Typography variant="overline" sx={{ color: 'rgba(237,242,250,.52)' }} px={2.7} fontWeight={750}>{t(group.title)}</Typography>
+      <List disablePadding sx={{ px: 1.1, mt: 0.35 }}>{group.items.map((item) => <ListItemButton key={item.path} component={NavLink} to={item.path} onClick={onNavigate} end={item.path === '/'} sx={{ borderRadius: 2.5, my: 0.3, minHeight: 44, color: 'rgba(237,242,250,.78)', transition: 'background-color .16s ease, color .16s ease, transform .16s ease', '&:hover': { bgcolor: 'rgba(255,255,255,.08)', color: '#fff', transform: 'translateX(-2px)' }, '&.active': { bgcolor: 'rgba(240,209,138,.15)', color: '#f5dca8', boxShadow: 'inset -3px 0 #c9a04f', '& .MuiListItemIcon-root': { color: '#f0d18a' } } }}>
+        <ListItemIcon sx={{ minWidth: 38, color: 'rgba(237,242,250,.62)' }}>{item.icon}</ListItemIcon><ListItemText primary={t(item.label)} primaryTypographyProps={{ fontSize: 13.5, fontWeight: 620 }} />
       </ListItemButton>)}</List>
     </Box>)}</Box>
     <Divider sx={{ borderColor: 'rgba(237,246,241,.12)' }} />
-    <Typography variant="caption" sx={{ color: 'rgba(237,246,241,.62)' }} p={2}>{t(role ?? 'worshipper')}</Typography>
+    <Typography variant="caption" sx={{ color: 'rgba(237,242,250,.62)' }} p={2}>{t(role ?? 'worshipper')}</Typography>
   </Box>;
 }
+
 export default function AppLayout({ children }: { children?: ReactNode }) {
   const theme = useTheme();
   const mobile = useMediaQuery(theme.breakpoints.down('lg'));
@@ -97,8 +186,7 @@ export default function AppLayout({ children }: { children?: ReactNode }) {
   const queryClient = useQueryClient();
   const { user, role, signOut } = useAuth();
   const { locale, setLocale, t } = useI18n();
-  const isRtl = locale === 'ur' || locale === 'ar';
-  const { mosqueId, mosques, isLoading: mosquesLoading, error: mosquesError, setMosqueId } = useMosqueScope();
+  const { mosques, isLoading: mosquesLoading, error: mosquesError } = useMosqueScope();
   const location = useLocation();
   const activeItem = navGroups.flatMap((group) => group.items).find((item) => item.path === location.pathname);
 
@@ -113,125 +201,47 @@ export default function AppLayout({ children }: { children?: ReactNode }) {
     if (localDemo) disableLocalDemo();
     else enableLocalDemo();
     setLocalDemo(!localDemo);
-    queryClient.invalidateQueries();
+    window.dispatchEvent(new Event('masjid-demo-mode-changed'));
+    void queryClient.invalidateQueries();
   }
 
-  return (
-    <Box sx={{ display: 'flex', minHeight: '100vh', width: '100%', overflowX: 'hidden', bgcolor: '#f4f7f5' }}>
-      {mobile ? (
-        <Drawer
-          anchor={isRtl ? 'right' : 'left'}
-          open={drawerOpen}
-          onClose={() => setDrawerOpen(false)}
-          ModalProps={{ keepMounted: true }}
-          PaperProps={{ sx: { border: 'none' } }}
-        >
-          <WorkspaceSidebar onNavigate={() => setDrawerOpen(false)} />
-        </Drawer>
-      ) : (
-        <Box sx={{ width: 276, flexShrink: 0 }}>
-          <Box sx={{ position: 'fixed', top: 0, bottom: 0, width: 276 }}>
-            <WorkspaceSidebar onNavigate={() => {}} />
-          </Box>
-        </Box>
-      )}
-
-      <Box sx={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column' }}>
-        <AppBar
-          position="sticky"
-          elevation={0}
-          sx={{
-            bgcolor: 'rgba(255,255,255,.94)',
-            backdropFilter: 'blur(10px)',
-            borderBottom: '1px solid #e2e8e4',
-            color: '#172b25',
-          }}
-        >
-          <Toolbar sx={{ gap: { xs: 0.75, sm: 1.5 }, minHeight: { xs: 58, sm: 66 }, px: { xs: 1, sm: 2.5 } }}>
-            {mobile && (
-              <IconButton edge="start" onClick={() => setDrawerOpen(true)} aria-label="menu" sx={{ color: '#123f33' }}>
-                <MenuRounded />
-              </IconButton>
-            )}
-
-            <Typography fontWeight={750} noWrap sx={{ flex: 1, minWidth: 0, fontSize: { xs: 15, sm: 18 } }}>
-              {activeItem ? t(activeItem.label) : t('brand')}
-            </Typography>
-
-            {mosques.length > 0 && (
-              <FormControl size="small" sx={{ minWidth: { xs: 105, sm: 175 }, maxWidth: { xs: 130, sm: 220 } }}>
-                <Select
-                  value={mosqueId ?? ''}
-                  onChange={(e) => setMosqueId(e.target.value)}
-                  displayEmpty
-                  sx={{ fontSize: { xs: 12, sm: 13.5 }, bgcolor: '#f4f7f5', borderRadius: 2 }}
-                >
-                  {mosques.map((m) => (
-                    <MenuItem key={m.id} value={m.id}>{m.name}</MenuItem>
-                  ))}
-                </Select>
-              </FormControl>
-            )}
-
-            <Button
-              size="small"
-              variant="outlined"
-              onClick={() => setLocale(locale === 'ur' ? 'en' : 'ur')}
-              sx={{
-                minWidth: { xs: 44, sm: 76 },
-                px: { xs: 1, sm: 1.5 },
-                fontSize: { xs: 11.5, sm: 13 },
-                borderRadius: 2,
-                borderColor: '#cbd5ce',
-                color: '#172b25',
-              }}
-            >
-              {locale === 'ur' ? 'EN' : 'اردو'}
-            </Button>
-
-            <Tooltip title={user?.email ?? ''}>
-              <IconButton onClick={(e) => setMenuAnchor(e.currentTarget)} size="small">
-                <Avatar sx={{ width: 32, height: 32, bgcolor: '#123f33', fontSize: 13.5 }}>
-                  {(user?.email?.[0] ?? 'A').toUpperCase()}
-                </Avatar>
-              </IconButton>
-            </Tooltip>
-
-            <Menu anchorEl={menuAnchor} open={Boolean(menuAnchor)} onClose={() => setMenuAnchor(null)}>
-              <MenuItem disabled>
-                <Typography variant="caption">{user?.email}</Typography>
-              </MenuItem>
-              <MenuItem onClick={toggleLocalDemo}>
-                {localDemo ? t('disableDemo') : t('enableDemo')}
-              </MenuItem>
-              <Divider />
-              <MenuItem onClick={handleSignOut} sx={{ color: 'error.main' }}>
-                <LogoutRounded fontSize="small" sx={{ mr: 1 }} />
-                {t('signOut')}
-              </MenuItem>
-            </Menu>
-          </Toolbar>
-        </AppBar>
-
-        <Box component="main" className="page-enter" sx={{ flex: 1, p: { xs: 1.25, sm: 2.5, md: 3 }, maxWidth: '100%', overflowX: 'hidden' }}>
-          {signOutError && <Alert severity="error" sx={{ mb: 2 }}>{signOutError}</Alert>}
-          {mosquesError && <Alert severity="warning" sx={{ mb: 2 }}>{String(mosquesError)}</Alert>}
-          {!mosquesLoading && mosques.length === 0 && !localDemo && (
-            <Alert
-              severity="warning"
-              sx={{ mb: 2 }}
-              action={
-                <Button color="inherit" size="small" onClick={toggleLocalDemo}>
-                  {t('enableDemo')}
-                </Button>
-              }
-            >
-              {t('noMosqueRegistered')}
-            </Alert>
-          )}
-          {children ?? <Outlet />}
-        </Box>
+  return <Box minHeight="100vh" display="flex">
+    {mobile ? <Drawer variant="temporary" open={drawerOpen} onClose={() => setDrawerOpen(false)} PaperProps={{ sx: { border: 0 } }}><WorkspaceSidebar onNavigate={() => setDrawerOpen(false)} /></Drawer>
+      : <Box component="aside" sx={{ width: 276, flexShrink: 0, boxShadow: '8px 0 30px rgba(13, 43, 34, .08)', zIndex: 2 }}><WorkspaceSidebar onNavigate={() => undefined} /></Box>}
+    <Box flex={1} minWidth={0}>
+      <AppBar position="sticky" color="inherit" elevation={0} sx={{ borderBottom: '1px solid', borderColor: 'divider', bgcolor: 'rgba(255,255,255,.88)', backdropFilter: 'blur(18px)', boxShadow: '0 4px 24px rgba(20, 52, 39, .035)' }}>
+        <Toolbar sx={{ minHeight: { xs: '64px !important', md: '68px !important' }, height: { xs: 64, md: 68 }, px: { xs: 0.75, md: 3 }, py: 0, flexWrap: 'nowrap', gap: { xs: 0.25, md: 0 } }}>
+          {mobile && <IconButton aria-label="Open navigation" onClick={() => setDrawerOpen(true)}><MenuRounded /></IconButton>}
+          <Box flex={1} minWidth={0} sx={{ overflow: 'hidden' }}><Typography variant="caption" color="text.secondary" sx={{ display: { xs: 'none', sm: 'block' } }}>{t('brand')}</Typography><Typography variant="subtitle1" fontWeight={700} noWrap sx={{ fontSize: { xs: 14, sm: 16 } }}>{t(activeItem?.label ?? 'dashboard')}</Typography></Box>
+          <Button size="small" color="inherit" onClick={() => setLocale(locale === 'ur' ? 'en' : 'ur')} sx={{ ml: { xs: 'auto', md: 0 }, px: { xs: 0.75, sm: 1.25 }, order: { xs: 2, md: 0 } }}>{locale === 'ur' ? 'English' : 'اردو'}</Button>
+          <Button size="small" variant={localDemo ? 'contained' : 'outlined'} onClick={toggleLocalDemo} sx={{ display: { xs: 'none', md: 'inline-flex' }, whiteSpace: 'nowrap' }}>
+            {localDemo ? t('exitLocalDemo') : t('loadLocalDemo')}
+          </Button>
+          <Button
+            size="small"
+            color="inherit"
+            aria-label={t('signOut')}
+            startIcon={<LogoutRounded />}
+            onClick={() => void handleSignOut()}
+            sx={{ display: { xs: 'none', sm: 'inline-flex' }, minWidth: 0, px: { xs: 0.75, sm: 1.25 }, whiteSpace: 'nowrap' }}
+          >
+            <Box component="span" sx={{ display: { xs: 'none', sm: 'inline' } }}>{t('signOut')}</Box>
+          </Button>
+          <Tooltip title={user?.email ?? ''}><IconButton aria-label={user?.email ?? t('brand')} sx={{ ml: { xs: 0, sm: 0.5 } }} onClick={(event) => setMenuAnchor(event.currentTarget)}><Avatar sx={{ width: 34, height: 34, bgcolor: 'primary.main', fontSize: 14 }}>{(user?.email?.[0] ?? 'م').toUpperCase()}</Avatar></IconButton></Tooltip>
+          <Menu anchorEl={menuAnchor} open={Boolean(menuAnchor)} onClose={() => setMenuAnchor(null)}>
+            <MenuItem disabled>{role && t(role)}</MenuItem>
+            <MenuItem sx={{ display: { xs: 'flex', md: 'none' } }} onClick={() => { toggleLocalDemo(); setMenuAnchor(null); }}>{localDemo ? t('exitLocalDemo') : t('loadLocalDemo')}</MenuItem>
+            <MenuItem onClick={() => void handleSignOut()}>{t('signOut')}</MenuItem>
+          </Menu>
+        </Toolbar>
+      </AppBar>
+      <Box component="main" className="page-enter" sx={{ p: { xs: 1.5, sm: 2.5, xl: 3.5 }, maxWidth: 1660, mx: 'auto', minHeight: 'calc(100vh - 68px)', overflowX: 'hidden' }}>
+        {localDemo && <Alert severity="info" sx={{ mb: 2 }}>{t('localDemoNotice')}</Alert>}
+        {mosquesError && <Alert severity="error" sx={{ mb: 2 }}>{mosquesError.message}</Alert>}
+        {!mosquesLoading && !mosquesError && mosques.length === 0 && <Alert severity="warning" sx={{ mb: 2 }}>{t('registerMosqueFirst')}</Alert>}
+        {signOutError && <Alert severity="error" sx={{ mb: 2 }} onClose={() => setSignOutError('')}>{signOutError}</Alert>}
+        {children ?? <Outlet />}
       </Box>
     </Box>
-  );
+  </Box>;
 }

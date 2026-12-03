@@ -3,35 +3,110 @@ import type { DbRow, MosqueSummary, ResourceDefinition } from '../types';
 
 const storageKey = 'masjid-local-demo-v1';
 const demoCounts: Record<string, number> = {
-  staff_members: 8,
-  rental_properties: 8,
-  tenants: 8,
-  rental_leases: 8,
-  rent_payments: 6,
-  staff_salary_payments: 4,
-  utility_bills: 5,
-  maintenance_requests: 5,
-  financial_transactions: 6,
-  donations: 6,
-  prayer_schedules: 5,
-  prayer_attendance: 7,
-  worshippers: 7,
-  community_programs: 6,
-  program_registrations: 4,
-  facility_bookings: 4,
-  announcements: 3,
-  legal_matters: 5,
-  bank_accounts: 4,
-  bank_transactions: 12,
-  bank_cheques: 5,
+  staff_members: 99,
+  rental_properties: 100,
+  tenants: 100,
+  rental_leases: 100,
+  rent_payments: 100,
+  staff_salary_payments: 100,
+  utility_bills: 100,
+  maintenance_requests: 100,
+  financial_transactions: 100,
+  donations: 100,
+  prayer_schedules: 100,
+  prayer_attendance: 100,
+  worshippers: 100,
+  community_programs: 100,
+  program_registrations: 100,
+  facility_bookings: 100,
+  announcements: 100,
+  legal_matters: 100,
+  bank_accounts: 100,
+  bank_transactions: 100,
+  bank_cheques: 100,
 };
 
 type DemoStore = Record<string, DbRow[]>;
 
 const names = ['Ahmad Khan', 'Bilal Ahmed', 'Fatima Noor', 'Usman Ali', 'Ayesha Malik', 'Hamza Raza', 'Maryam Iqbal', 'Yusuf Shah'];
+const demoTextTranslations: Record<string, string> = {
+  'Ahmad Khan': 'احمد خان',
+  'Bilal Ahmed': 'بلال احمد',
+  'Fatima Noor': 'فاطمہ نور',
+  'Usman Ali': 'عثمان علی',
+  'Ayesha Malik': 'عائشہ ملک',
+  'Hamza Raza': 'حمزہ رضا',
+  'Maryam Iqbal': 'مریم اقبال',
+  'Yusuf Shah': 'یوسف شاہ',
+  'Central Masjid Accounts': 'مرکزی مسجد کے اکاؤنٹس',
+  'Demo Masjid': 'نمونہ مسجد',
+  'Demo Masjid Management Committee': 'نمونہ مسجد انتظامی کمیٹی',
+  'Madina Masjid (Demo)': 'مدینہ مسجد (ڈیمو)',
+  'Demo caretaker': 'نمونہ مسجد کے نگراں',
+  'Demo contact': 'نمونہ رابطہ فرد',
+  'Demo Supervisor': 'نمونہ نگران',
+  'Demo Interview Panel': 'نمونہ انٹرویو پینل',
+  'Imam': 'امام',
+  'Muezzin': 'مؤذن',
+  'Caretaker': 'نگراں',
+  'Quran teacher': 'قرآن کے استاد',
+  'Demo Bank': 'نمونہ بینک',
+  'Community Bank': 'کمیونٹی بینک',
+  'Sample Bank': 'مثالی بینک',
+  'Fictional local demonstration record. No real legal advice or personal data.': 'فرضی مقامی ڈیمو ریکارڈ۔ یہ قانونی مشورہ یا حقیقی ذاتی معلومات نہیں ہیں۔',
+  'Fictional local demonstration record. Not saved to Supabase.': 'فرضی مقامی ڈیمو ریکارڈ۔ یہ Supabase میں محفوظ نہیں کیا گیا۔',
+  'Fictional local demo record. Not saved to Supabase.': 'فرضی مقامی ڈیمو ریکارڈ۔ یہ Supabase میں محفوظ نہیں کیا گیا۔',
+  'Fictional local demonstration record.': 'فرضی مقامی ڈیمو ریکارڈ۔',
+  'Fictional local demonstration record': 'فرضی مقامی ڈیمو ریکارڈ',
+  'Fictional demo interview response.': 'فرضی ڈیمو انٹرویو جواب۔',
+  'Fictional demo interview assessment. Not a real person or appointment.': 'فرضی ڈیمو انٹرویو جائزہ۔ یہ حقیقی شخص یا تقرری نہیں ہے۔',
+  'Fictional Demo Address': 'فرضی ڈیمو پتہ',
+  'Fictional Demo Address 1, Korangi, Karachi': 'فرضی ڈیمو پتہ ۱، کورنگی، کراچی',
+  'Local demo only': 'صرف مقامی ڈیمو',
+  'Demo only.': 'صرف ڈیمو۔',
+  'Fictional demo cheque.': 'فرضی ڈیمو چیک۔',
+  'Fictional demo record. Not a real person or appointment.': 'فرضی ڈیمو ریکارڈ۔ یہ حقیقی شخص یا تقرری نہیں ہے۔',
+  'Utilities': 'یوٹیلیٹیز',
+  'Donation deposit': 'عطیات کی جمع',
+  'Meal allowance': 'کھانے کا الاؤنس',
+  'Shop rent follow-up': 'دکان کے کرائے کی پیروی',
+  'Employee response requested': 'ملازم سے جواب طلب کیا گیا',
+  'Committee meeting record': 'کمیٹی اجلاس کا ریکارڈ',
+  'Lease clause review': 'لیز کی شق کا جائزہ',
+  'Lawyer review requested': 'وکیل سے جائزہ طلب کیا گیا',
+};
 const today = new Date();
 const dateOffset = (days: number) => new Date(today.getTime() + days * 86_400_000).toISOString().slice(0, 10);
 const uuid = (index: number) => `demo-${String(index).padStart(4, '0')}`;
+
+export function localizeDemoText(value: unknown, locale: 'ur' | 'en'): string {
+  const text = String(value ?? '');
+  if (locale !== 'ur') return text;
+  const exact = demoTextTranslations[text];
+  if (exact) return exact;
+  const demoName = /^(Ahmad Khan|Bilal Ahmed|Fatima Noor|Usman Ali|Ayesha Malik|Hamza Raza|Maryam Iqbal|Yusuf Shah) \(Demo\)$/.exec(text);
+  if (demoName) return `${demoTextTranslations[demoName[1]]} (ڈیمو)`;
+  const numberedPatterns: [RegExp, string][] = [
+    [/^Sample Masjid (\d+)$/, 'نمونہ مسجد $1'],
+    [/^Demo Masjid (\d+)$/, 'نمونہ مسجد $1'],
+    [/^Demo Shop (\d+)$/, 'نمونہ دکان $1'],
+    [/^Demo Street (\d+), Sample Town$/, 'نمونہ گلی $1، مثالی شہر'],
+    [/^Fictional Demo Address (\d+)$/, 'فرضی ڈیمو پتہ $1'],
+    [/^Fictional Demo Address (\d+), Korangi, Karachi$/, 'فرضی ڈیمو پتہ $1، کورنگی، کراچی'],
+    [/^Sample Branch (\d+)$/, 'نمونہ برانچ $1'],
+    [/^Fictional bank ledger entry (\d+)$/, 'فرضی بینک لین دین $1'],
+    [/^Demo maintenance request (\d+)$/, 'نمونہ مرمت کی درخواست $1'],
+    [/^Demo program (\d+)$/, 'نمونہ پروگرام $1'],
+    [/^Fictional local demonstration record\. No real legal advice or personal data\.$/, demoTextTranslations['Fictional local demonstration record. No real legal advice or personal data.']],
+    [/^Fictional local demo record\. Not saved to Supabase\.$/, demoTextTranslations['Fictional local demo record. Not saved to Supabase.']],
+  ];
+  for (const [pattern, replacement] of numberedPatterns) {
+    if (pattern.test(text)) return text.replace(pattern, replacement);
+  }
+  if (text.startsWith('Demo ')) return `ڈیمو ${text.slice(5)}`;
+  if (text.startsWith('Fictional ')) return `فرضی ${text.slice(10)}`;
+  return text;
+}
 
 export function isLocalDemoEnabled(): boolean {
   return localStorage.getItem('masjid-local-demo-enabled') === 'true';
@@ -189,6 +264,31 @@ function getStore(): DemoStore {
   store.mosque_committee_pledges ??= [];
   store.mosque_committee_performance_reviews ??= [];
   const demoMasjid = store.mosque_registrations.find((mosque) => mosque.registration_number === 'DEMO-REG-KHI-001');
+  const provinces = store.administrative_areas.filter((area) => area.area_type === 'province');
+  while (store.mosque_registrations.length < 100 && provinces.length > 0) {
+    const index = store.mosque_registrations.length + 1;
+    const suffix = String(index).padStart(3, '0');
+    store.mosque_registrations.push({
+      id: uuid(10_000 + index),
+      name: `Sample Masjid ${suffix}`,
+      mosque_code: `DEMO-MSJ-${suffix}`,
+      registration_number: `DEMO-REG-${suffix}`,
+      administrative_area_id: String(provinces[(index - 2) % provinces.length].id),
+      address: `Fictional Demo Address ${suffix}`,
+      registered_on: dateOffset(-index),
+      registration_authority: 'Local demo only',
+      land_area: 1 + (index % 5),
+      land_area_unit: 'kanal',
+      built_up_area: 1200 + index * 10,
+      built_up_area_unit: 'sqft',
+      facilities: {},
+      contact_name: 'Demo contact',
+      contact_phone: '',
+      status: index % 10 === 0 ? 'under_construction' : 'active',
+      notes: 'Fictional local demonstration record. Not saved to Supabase.',
+    });
+    changed = true;
+  }
   if (demoMasjid && !store.mosque_committees.some((committee) => committee.title === 'Demo Masjid Management Committee')) {
     const committeeId = uuid(9001);
     store.mosque_committees.push({
@@ -309,6 +409,19 @@ function getStore(): DemoStore {
     calculateLocalSalary(payment, store);
     if (before !== `${payment.gross_salary}|${payment.pension_deduction}|${payment.benefit_amount}|${payment.amount}`) changed = true;
   });
+  const mosqueCodes = new Set<string>();
+  store.mosque_registrations.forEach((mosque) => {
+    let code = typeof mosque.mosque_code === 'string' ? mosque.mosque_code : '';
+    if (!code || mosqueCodes.has(code)) {
+      const suffix = String(mosque.id ?? '').replace(/[^a-zA-Z0-9]/g, '').toUpperCase() || String(mosqueCodes.size + 1).padStart(3, '0');
+      code = `DEMO-${suffix}`;
+      let collision = 2;
+      while (mosqueCodes.has(code)) code = `DEMO-${suffix}-${collision++}`;
+      mosque.mosque_code = code;
+      changed = true;
+    }
+    mosqueCodes.add(code);
+  });
   if (changed) localStorage.setItem(storageKey, JSON.stringify(store));
   store.bank_reconciliations ??= [];
   store.bank_statement_lines ??= [];
@@ -387,16 +500,16 @@ function createStore(): DemoStore {
       if (definition.table === 'rent_payments') row.amount = 15000 + (index % 8) * 5000;
       if (definition.table === 'staff_members') row.start_date = dateOffset(-(365 * (index + 1)));
       if (definition.table === 'prayer_schedules') {
-        row.prayer_name = ['fajr', 'dhuhr', 'asr', 'maghrib', 'isha'][index];
+        row.prayer_name = ['fajr', 'dhuhr', 'asr', 'maghrib', 'isha'][index % 5];
         row.effective_from = dateOffset(-30);
         row.active = true;
       }
       if (definition.table === 'legal_matters') {
         row.matter_number = `DEMO-LGL-${String(index + 1).padStart(3, '0')}`;
-        row.title = ['Shop rent follow-up', 'Employee response requested', 'Committee meeting record', 'Lease clause review', 'Lawyer review requested'][index];
+        row.title = ['Shop rent follow-up', 'Employee response requested', 'Committee meeting record', 'Lease clause review', 'Lawyer review requested'][index % 5];
         row.opened_on = dateOffset(-14 + index);
         row.deadline = index % 2 === 0 ? dateOffset(index + 7) : null;
-        row.status = ['open', 'waiting', 'open', 'resolved', 'open'][index];
+        row.status = ['open', 'waiting', 'open', 'resolved', 'open'][index % 5];
         row.related_party = names[(index + 2) % names.length];
         row.summary = 'Fictional local demonstration record. No real legal advice or personal data.';
         row.notes = 'Demo only.';
@@ -602,6 +715,13 @@ export function localDemoSave(table: string, idField: string, id: string | null,
     return id;
   } else {
     const newRow = { ...payload, [idField]: uuid(Object.values(store).reduce((sum, items) => sum + items.length, 0) + 1), created_at: new Date().toISOString() };
+    if (table === 'mosque_registrations') {
+      const usedCodes = new Set(rows.map((row) => String(row.mosque_code ?? '')));
+      let number = rows.length + 1;
+      let code = `DEMO-${String(number).padStart(3, '0')}`;
+      while (usedCodes.has(code)) code = `DEMO-${String(++number).padStart(3, '0')}`;
+      newRow.mosque_code = code;
+    }
     if (table === 'legal_matters') {
       newRow.matter_number = `DEMO-LGL-${String(Date.now()).slice(-6)}`;
       newRow.opened_on ??= dateOffset(0);

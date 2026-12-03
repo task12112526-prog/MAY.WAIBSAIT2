@@ -1,4 +1,4 @@
-import { useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import {
   AddRounded, AutorenewRounded, CheckCircleOutlineRounded, EditOutlined, GroupsRounded,
   HowToRegRounded, PersonAddAltRounded, PrintRounded, VerifiedRounded,
@@ -14,6 +14,7 @@ import PageHeading from '../../components/PageHeading';
 import { useI18n } from '../../i18n';
 import { isLocalDemoEnabled, localDemoList, localDemoSave } from '../../services/localDemo';
 import { requireSupabaseConfig, supabase } from '../../lib/supabase';
+import { useSearchParams } from 'react-router-dom';
 import type { DbRow } from '../../types';
 
 type CommitteeStatus = 'draft' | 'active' | 'expired' | 'dissolved';
@@ -87,6 +88,7 @@ export default function MosqueCommitteesPage() {
   const { t } = useI18n();
   const { role } = useAuth();
   const cache = useQueryClient();
+  const [searchParams, setSearchParams] = useSearchParams();
   const demo = isLocalDemoEnabled();
   const canManage = role === 'admin' || role === 'mosque_manager';
   const [committeeDialog, setCommitteeDialog] = useState(false);
@@ -125,6 +127,15 @@ export default function MosqueCommitteesPage() {
   const [assessment, setAssessment] = useState('');
   const [recommendation, setRecommendation] = useState<Recommendation>('suitable');
   const [errorText, setErrorText] = useState('');
+  const [successText, setSuccessText] = useState('');
+
+  useEffect(() => {
+    if (searchParams.get('new') !== 'committee' || !canManage) return;
+    setCommitteeDialog(true);
+    const next = new URLSearchParams(searchParams);
+    next.delete('new');
+    setSearchParams(next, { replace: true });
+  }, [canManage, searchParams, setSearchParams]);
 
   const mosquesQuery = useQuery<Mosque[]>({
     queryKey: ['committee-mosques'],
@@ -320,6 +331,7 @@ export default function MosqueCommitteesPage() {
     onSuccess: async (id) => {
       setCommitteeDialog(false);
       setErrorText('');
+      setSuccessText(t('savedSuccessfully'));
       setSelectedId(id);
       await refresh();
     },
@@ -350,6 +362,7 @@ export default function MosqueCommitteesPage() {
     onSuccess: async () => {
       setMemberDialog(false);
       setErrorText('');
+      setSuccessText(t('savedSuccessfully'));
       await refresh();
     },
     onError: (error) => setErrorText(error.message),
@@ -372,6 +385,7 @@ export default function MosqueCommitteesPage() {
     onSuccess: async () => {
       setInterviewDialog(false);
       setErrorText('');
+      setSuccessText(t('savedSuccessfully'));
       await refresh();
     },
     onError: (error) => setErrorText(error.message),
@@ -430,6 +444,7 @@ export default function MosqueCommitteesPage() {
     onSuccess: async () => {
       setPerformanceDialog(false);
       setErrorText('');
+      setSuccessText(t('savedSuccessfully'));
       await Promise.all([
         cache.invalidateQueries({ queryKey: ['mosque-committee-performance'] }),
         cache.invalidateQueries({ queryKey: ['mosque-committee-members'] }),
@@ -467,6 +482,7 @@ export default function MosqueCommitteesPage() {
     },
     onSuccess: async () => {
       setErrorText('');
+      setSuccessText(t('savedSuccessfully'));
       await refresh();
     },
     onError: (error) => setErrorText(error.message),
@@ -502,6 +518,7 @@ export default function MosqueCommitteesPage() {
     onSuccess: async (id) => {
       setRenewDialog(false);
       setErrorText('');
+      setSuccessText(t('savedSuccessfully'));
       setSelectedId(id);
       await refresh();
     },
@@ -586,6 +603,7 @@ export default function MosqueCommitteesPage() {
   function submit(event: FormEvent<HTMLFormElement>, action: () => void) {
     event.preventDefault();
     setErrorText('');
+    setSuccessText('');
     action();
   }
 
@@ -654,6 +672,7 @@ export default function MosqueCommitteesPage() {
       </Stack>
     </Paper>
     {errorText && <Alert severity="error" onClose={() => setErrorText('')}>{errorText}</Alert>}
+    {successText && <Alert severity="success" onClose={() => setSuccessText('')}>{successText}</Alert>}
     {(mosquesQuery.error || committeesQuery.error || membersQuery.error || interviewsQuery.error || pledgesQuery.error || performanceQuery.error) &&
       <Alert severity="error">{(mosquesQuery.error ?? committeesQuery.error ?? membersQuery.error ?? interviewsQuery.error ?? pledgesQuery.error ?? performanceQuery.error as Error).message}</Alert>}
     {mosquesQuery.isLoading || committeesQuery.isLoading

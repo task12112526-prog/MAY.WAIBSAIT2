@@ -1,9 +1,9 @@
-import { useMemo, useState, type FormEvent } from 'react';
+import { useMemo, useRef, useState, type FormEvent } from 'react';
 import {
   Alert, Box, Button, Card, CardContent, CircularProgress, Grid, MenuItem,
   Stack, Tab, Tabs, TextField, Typography,
 } from '@mui/material';
-import { AccountBalanceRounded, SwapHorizRounded } from '@mui/icons-material';
+import { AccountBalanceRounded, AddRounded, ArrowBackRounded, SwapHorizRounded } from '@mui/icons-material';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '../auth/AuthProvider';
 import { useI18n } from '../../i18n';
@@ -15,6 +15,7 @@ import { isLocalDemoEnabled, localDemoCreateBankTransfer, localDemoList } from '
 import { supabase } from '../../lib/supabase';
 import type { DbRow } from '../../types';
 import { getSelectedMosqueId, useMosqueScope } from '../mosques/MosqueScope';
+import { useSearchParams } from 'react-router-dom';
 
 const pageOptions = { page: 0, pageSize: 500, search: '', sortBy: 'account_name', sortDirection: 'asc' as const };
 const rolesAllowed = ['admin', 'mosque_manager', 'accountant'];
@@ -113,6 +114,8 @@ function AccountOverview() {
 
 function BankTransferForm() {
   const { t } = useI18n();
+  const [step, setStep] = useState(0);
+  const formRef = useRef<HTMLFormElement>(null);
   const cache = useQueryClient();
   const { mosqueId } = useMosqueScope();
   const demo = isLocalDemoEnabled();
@@ -168,6 +171,7 @@ function BankTransferForm() {
     onSuccess: async () => {
       setAmount('');
       setDescription('');
+      setStep(0);
       await Promise.all([
         cache.invalidateQueries({ queryKey: ['bank-account-balances'] }),
         cache.invalidateQueries({ queryKey: ['resource'] }),
@@ -177,31 +181,47 @@ function BankTransferForm() {
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (step === 0) {
+      if (!formRef.current?.reportValidity()) return;
+      setStep(1);
+      return;
+    }
     transfer.mutate();
   }
 
   return <Card><CardContent>
     <Typography variant="h6" fontWeight={800} mb={2}>{t('transferBetweenMasajid')}</Typography>
-    <Box component="form" onSubmit={submit}>
+    <Box component="form" ref={formRef} onSubmit={submit}>
       <Stack spacing={1.7}>
+        <Typography variant="body2" color="text.secondary">{t('step')} {step + 1} {t('of')} 2</Typography>
+        <Box sx={{ height: 5, borderRadius: 3, bgcolor: 'action.hover', overflow: 'hidden' }}>
+          <Box sx={{ height: '100%', width: `${((step + 1) / 2) * 100}%`, bgcolor: 'primary.main', transition: 'width .2s ease' }} />
+        </Box>
         {transfer.error && <Alert severity="error">{transfer.error.message}</Alert>}
         {transfer.isSuccess && <Alert severity="success">{t('transferRecorded')}</Alert>}
         {accountsQuery.error && <Alert severity="error">{accountsQuery.error.message}</Alert>}
         <Alert severity="info">{t('transferIsRecordOnly')}</Alert>
+        {step === 0 && <>
         <TextField select required label={t('fromAccount')} value={fromAccount} onChange={(event) => setFromAccount(event.target.value)}>
           {accounts.map((account) => <MenuItem key={String(account.id)} value={String(account.id)}>{String(account.account_name)} · {String(account.account_last4 ?? '')}</MenuItem>)}
         </TextField>
         <TextField select required label={t('toAccount')} value={toAccount} onChange={(event) => setToAccount(event.target.value)}>
           {accounts.filter((account) => account.id !== fromAccount).map((account) => <MenuItem key={String(account.id)} value={String(account.id)}>{String(account.account_name)} · {String(account.account_last4 ?? '')}</MenuItem>)}
         </TextField>
+        </>}
+        {step === 1 && <>
         <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5}>
           <TextField required type="number" label={t('amount')} value={amount} onChange={(event) => setAmount(event.target.value)} slotProps={{ htmlInput: { min: 0.01, step: '0.01' } }} />
           <TextField required type="date" label={t('date')} value={date} onChange={(event) => setDate(event.target.value)} slotProps={{ inputLabel: { shrink: true } }} />
         </Stack>
         <TextField required label={t('description')} value={description} onChange={(event) => setDescription(event.target.value)} inputProps={{ maxLength: 500 }} />
-        <Box><Button type="submit" variant="contained" startIcon={<SwapHorizRounded />} disabled={transfer.isPending || accounts.length < 2}>
-          {transfer.isPending ? <CircularProgress size={20} color="inherit" /> : t('recordTransfer')}
-        </Button></Box>
+        </>}
+        <Stack direction="row" justifyContent="space-between">
+          <Button type="button" color="inherit" startIcon={<ArrowBackRounded />} onClick={() => setStep(0)} disabled={step === 0 || transfer.isPending}>{t('previousStep')}</Button>
+          <Button type="submit" variant="contained" startIcon={step === 1 ? <SwapHorizRounded /> : undefined} endIcon={step === 0 ? <AddRounded /> : undefined} disabled={transfer.isPending || (step === 0 && accounts.length < 2)}>
+            {transfer.isPending ? <CircularProgress size={20} color="inherit" /> : step === 0 ? t('nextStep') : t('recordTransfer')}
+          </Button>
+        </Stack>
       </Stack>
     </Box>
   </CardContent></Card>;
@@ -211,7 +231,11 @@ export default function BankingPage() {
   const { t } = useI18n();
   const { role } = useAuth();
   const { mosqueId } = useMosqueScope();
-  const [tab, setTab] = useState(0);
+  const [searchParams] = useSearchParams();
+  const [tab, setTab] = useState(() => {
+    const requestedTab = Number(searchParams.get('tab') ?? 0);
+    return Number.isInteger(requestedTab) && requestedTab >= 0 && requestedTab <= 5 ? requestedTab : 0;
+  });
   const accountRowsQuery = useQuery({
     queryKey: ['bank-accounts-for-reconciliation', mosqueId],
     queryFn: async () => (await resourceRepository.list(resources.bankAccounts, pageOptions)).rows,

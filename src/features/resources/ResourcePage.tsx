@@ -1,12 +1,12 @@
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  AddRounded, DeleteOutlineRounded, EditOutlined, SearchRounded,
+  AddRounded, ArrowBackRounded, DeleteOutlineRounded, EditOutlined, SearchRounded,
 } from '@mui/icons-material';
 import {
   Alert, Box, Button, Dialog, DialogActions, DialogContent, DialogTitle,
   IconButton, MenuItem, Paper, Snackbar, Stack, Table, TableBody, TableCell,
-  TableContainer, TableHead, TablePagination, TableRow, TableSortLabel, TextField, Typography,
+  TableContainer, TableHead, TablePagination, TableRow, TableSortLabel, TextField, Typography, useMediaQuery, useTheme,
 } from '@mui/material';
 import { useAuth } from '../auth/AuthProvider';
 import { useI18n } from '../../i18n';
@@ -14,12 +14,35 @@ import type { DbRow, FieldDefinition, ResourceDefinition } from '../../types';
 import { resourceRepository } from '../../services/repository';
 import PageHeading from '../../components/PageHeading';
 import { useMosqueScope } from '../mosques/MosqueScope';
+import { isLocalDemoEnabled, localizeDemoText } from '../../services/localDemo';
+import { useSearchParams } from 'react-router-dom';
 
-function cellText(value: unknown, locale: 'ur' | 'en', translate: (key: string) => string): string {
+function cellText(
+  value: unknown,
+  locale: 'ur' | 'en',
+  translate: (key: string) => string,
+  field?: FieldDefinition,
+  demo = false,
+): string {
   if (value === null || value === undefined || value === '') return '—';
   if (typeof value === 'boolean') return value ? (locale === 'ur' ? 'فعال' : 'Active') : (locale === 'ur' ? 'غیر فعال' : 'Inactive');
   if (typeof value === 'string' && value.length > 36 && /^[0-9a-f-]{36}$/i.test(value)) return value.slice(0, 8);
-  return typeof value === 'string' ? translate(value) : String(value);
+  if (typeof value === 'number' && field?.type === 'number') {
+    return new Intl.NumberFormat(locale === 'ur' ? 'ur-PK' : 'en-PK', { maximumFractionDigits: 2 }).format(value);
+  }
+  if (typeof value === 'string' && ['date', 'datetime-local'].includes(field?.type ?? '')) {
+    const dateOnly = /^\d{4}-\d{2}-\d{2}$/.test(value);
+    const date = new Date(dateOnly ? `${value}T00:00:00Z` : value);
+    if (Number.isFinite(date.getTime())) {
+      return new Intl.DateTimeFormat(locale === 'ur' ? 'ur-PK' : 'en-PK', {
+        dateStyle: 'medium',
+        ...(field?.type === 'datetime-local' ? { timeStyle: 'short' as const } : {}),
+        ...(dateOnly ? { timeZone: 'UTC' } : {}),
+      }).format(date);
+    }
+  }
+  const text = typeof value === 'string' ? value : String(value);
+  return translate(demo ? localizeDemoText(text, locale) : text);
 }
 
 function relationQuery(field: FieldDefinition) {
@@ -38,7 +61,12 @@ function ResourceForm({ definition, row, canManage, busy, onClose, onSave }: {
   const { t, locale } = useI18n();
   const { mosqueId } = useMosqueScope();
   const [values, setValues] = useState<Record<string, string>>({});
+  const [step, setStep] = useState(0);
+  const formRef = useRef<HTMLFormElement>(null);
   const fields = definition.fields.filter((field) => !field.readOnly && (!field.managerOnly || canManage));
+  const stepSize = 4;
+  const stepCount = Math.max(1, Math.ceil(fields.length / stepSize));
+  const currentFields = fields.slice(step * stepSize, (step + 1) * stepSize);
   const relationFields = fields.filter((field) => field.relation);
   const relations = useQuery({
     queryKey: ['resource-options', mosqueId, relationFields.map((field) => field.relation?.table)],
@@ -63,15 +91,26 @@ function ResourceForm({ definition, row, canManage, busy, onClose, onSave }: {
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (step < stepCount - 1) {
+      if (!formRef.current?.reportValidity()) return;
+      setStep((current) => current + 1);
+      return;
+    }
     onSave(values);
   }
 
-  return <Box component="form" onSubmit={submit}>
+  return <Box component="form" ref={formRef} onSubmit={submit}>
     <DialogTitle>{row ? `${t('edit')} · ${t(definition.titleKey)}` : `${t('add')} · ${t(definition.titleKey)}`}</DialogTitle>
     <DialogContent dividers>
       <Stack spacing={2} pt={0.5}>
+        {stepCount > 1 && <>
+          <Typography variant="body2" color="text.secondary">{t('step')} {step + 1} {t('of')} {stepCount}</Typography>
+          <Box sx={{ height: 5, borderRadius: 3, bgcolor: 'action.hover', overflow: 'hidden' }}>
+            <Box sx={{ height: '100%', width: `${((step + 1) / stepCount) * 100}%`, bgcolor: 'primary.main', transition: 'width .2s ease' }} />
+          </Box>
+        </>}
         {relations.error && <Alert severity="error">{relations.error.message}</Alert>}
-        {fields.map((field) => {
+        {currentFields.map((field) => {
           const value = values[field.key] ?? '';
           const required = Boolean(field.required || (field.requiredWhen && values[field.requiredWhen.field] === field.requiredWhen.value));
           const onChange = (next: string) => setValues((current) => ({ ...current, [field.key]: next }));
@@ -80,7 +119,7 @@ function ResourceForm({ definition, row, canManage, busy, onClose, onSave }: {
             return <TextField key={field.key} select label={t(field.labelKey)} required={required} value={value} onChange={(event) => onChange(event.target.value)}>
               {!required && <MenuItem value="">—</MenuItem>}
               {field.options?.map((option) => <MenuItem key={option.value} value={option.value}>{t(option.labelKey)}</MenuItem>)}
-              {relatedRows.map((item) => <MenuItem key={String(item[field.relation!.idField])} value={String(item[field.relation!.idField])}>{cellText(item[field.relation!.labelField], locale, t)}</MenuItem>)}
+              {relatedRows.map((item) => <MenuItem key={String(item[field.relation!.idField])} value={String(item[field.relation!.idField])}>{cellText(item[field.relation!.labelField], locale, t, undefined, isLocalDemoEnabled())}</MenuItem>)}
             </TextField>;
           }
           return <TextField
@@ -100,16 +139,22 @@ function ResourceForm({ definition, row, canManage, busy, onClose, onSave }: {
     </DialogContent>
     <DialogActions sx={{ p: 2 }}>
       <Button color="inherit" onClick={onClose}>{t('cancel')}</Button>
-      <Button type="submit" variant="contained" disabled={busy || Boolean(relations.error)}>{busy ? t('saving') : t('save')}</Button>
+      {step > 0 && <Button color="inherit" startIcon={<ArrowBackRounded />} onClick={() => setStep((current) => current - 1)} disabled={busy}>{t('previousStep')}</Button>}
+      <Button type="submit" variant="contained" endIcon={step < stepCount - 1 ? <AddRounded /> : undefined} disabled={busy || Boolean(relations.error)}>
+        {busy ? t('saving') : step < stepCount - 1 ? t('nextStep') : t('save')}
+      </Button>
     </DialogActions>
   </Box>;
 }
 
 export default function ResourcePage({ definition }: { definition: ResourceDefinition }) {
   const { t, locale } = useI18n();
+  const theme = useTheme();
+  const mobile = useMediaQuery(theme.breakpoints.down('sm'));
   const { role } = useAuth();
   const { mosqueId, isLoading: mosquesLoading, error: mosquesError } = useMosqueScope();
   const cache = useQueryClient();
+  const [searchParams, setSearchParams] = useSearchParams();
   const canManage = Boolean(role && definition.roles.includes(role));
   const canRead = Boolean(role && (definition.roles.includes(role) || definition.readRoles?.includes(role)));
   const canCreate = canManage || Boolean(role && definition.createRoles?.includes(role));
@@ -137,6 +182,14 @@ export default function ResourcePage({ definition }: { definition: ResourceDefin
     return () => window.clearTimeout(timer);
   }, [search]);
   useEffect(() => setSortBy(definition.orderField), [definition]);
+  useEffect(() => {
+    if (searchParams.get('new') !== '1' || !canCreate) return;
+    setEditing(null);
+    setEditorOpen(true);
+    const next = new URLSearchParams(searchParams);
+    next.delete('new');
+    setSearchParams(next, { replace: true });
+  }, [canCreate, searchParams, setSearchParams]);
 
   const save = useMutation({
     mutationFn: (values: Record<string, string>) => resourceRepository.save(definition, editing ? String(editing[definition.idField]) : null, values),
@@ -166,7 +219,8 @@ export default function ResourcePage({ definition }: { definition: ResourceDefin
 
   const rows = query.data?.rows ?? [];
   const total = query.data?.total ?? 0;
-  const fieldLabels = useMemo(() => new Map(definition.fields.map((field) => [field.key, t(field.labelKey)])), [definition, t]);
+  const fieldsByKey = useMemo(() => new Map(definition.fields.map((field) => [field.key, field])), [definition]);
+  const demo = isLocalDemoEnabled();
   const displayRelations = definition.columns.filter((column) => column.relation);
   const displayRelationQuery = useQuery({
     queryKey: ['resource-column-options', mosqueId, displayRelations.map((column) => column.relation?.table)],
@@ -213,11 +267,9 @@ export default function ResourcePage({ definition }: { definition: ResourceDefin
                 {definition.columns.map((column) => {
                   const relatedLabel = displayRelationQuery.data?.[column.key]?.get(String(row[column.key]));
                   const value = row[column.key];
-                  const displayValue = value === null || value === undefined || value === '' || typeof value === 'boolean'
-                    ? cellText(value, locale, t)
-                    : fieldLabels.has(column.key) ? t(String(value)) : cellText(value, locale, t);
+                  const displayValue = cellText(value, locale, t, fieldsByKey.get(column.key), demo);
                   return <TableCell key={column.key} sx={{ maxWidth: 320, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }} title={relatedLabel ?? String(row[column.key] ?? '')}>
-                    {relatedLabel ?? displayValue}
+                    {relatedLabel ? localizeDemoText(relatedLabel, demo ? locale : 'en') : displayValue}
                   </TableCell>;
                 })}
                 {canManage && <TableCell align="center" sx={{ whiteSpace: 'nowrap' }}>
@@ -232,7 +284,9 @@ export default function ResourcePage({ definition }: { definition: ResourceDefin
             </Table></TableContainer>}
       {total > 0 && <TablePagination component="div" count={total} page={page} onPageChange={(_event, next) => setPage(next)} rowsPerPage={pageSize} onRowsPerPageChange={(event) => { setPageSize(Number(event.target.value)); setPage(0); }} rowsPerPageOptions={[10, 25, 50]} labelRowsPerPage={t('rows')} />}
     </Paper>
-    <Dialog open={editorOpen} onClose={() => !save.isPending && setEditorOpen(false)} maxWidth="sm" fullWidth><ResourceForm definition={definition} row={editing} canManage={canManage} busy={save.isPending} onClose={() => setEditorOpen(false)} onSave={(values) => save.mutate(values)} /></Dialog>
+    <Dialog open={editorOpen} onClose={() => !save.isPending && setEditorOpen(false)} maxWidth="sm" fullWidth fullScreen={mobile}>
+      {editorOpen && <ResourceForm definition={definition} row={editing} canManage={canManage} busy={save.isPending} onClose={() => setEditorOpen(false)} onSave={(values) => save.mutate(values)} />}
+    </Dialog>
     <Dialog open={Boolean(deleting)} onClose={() => setDeleting(null)} maxWidth="xs" fullWidth><DialogTitle>{t('confirmDelete')}</DialogTitle><DialogContent><Typography>{t('deleteWarning')}</Typography></DialogContent><DialogActions sx={{ p: 2 }}><Button onClick={() => setDeleting(null)} color="inherit">{t('cancel')}</Button><Button color="error" variant="contained" disabled={remove.isPending} onClick={() => { if (deleting) remove.mutate(String(deleting[definition.idField])); }}>{remove.isPending ? t('deleting') : t('delete')}</Button></DialogActions></Dialog>
     <Snackbar open={Boolean(notice)} autoHideDuration={4000} onClose={() => setNotice('')} message={notice} />
     <Snackbar open={Boolean(error)} autoHideDuration={6000} onClose={() => setError('')} message={error} />

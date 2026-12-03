@@ -9,6 +9,7 @@ import { resourceRepository } from '../../services/repository';
 import {
   isLocalDemoEnabled, localDemoCompleteBankReconciliation, localDemoCreateBankReconciliation,
   localDemoImportBankStatementLines, localDemoList, localDemoMatchBankStatementLine, localDemoRemove,
+  localizeDemoText,
 } from '../../services/localDemo';
 import { supabase } from '../../lib/supabase';
 import { resources } from '../resources/definitions';
@@ -90,10 +91,17 @@ function localRows(table: string, sortBy: string): DbRow[] {
 }
 
 export default function BankReconciliationPanel({ accountRows }: { accountRows: DbRow[] }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const { mosqueId } = useMosqueScope();
   const cache = useQueryClient();
   const demo = isLocalDemoEnabled();
+  const formatDate = (value: string) => {
+    const date = new Date(`${value}T00:00:00Z`);
+    return Number.isFinite(date.getTime())
+      ? new Intl.DateTimeFormat(locale === 'ur' ? 'ur-PK' : 'en-PK', { dateStyle: 'medium', timeZone: 'UTC' }).format(date)
+      : value;
+  };
+  const formatAmount = (value: number) => new Intl.NumberFormat(locale === 'ur' ? 'ur-PK' : 'en-PK', { maximumFractionDigits: 2 }).format(value);
   const childAccounts = useMemo(() => accountRows.filter((account) => account.account_type === 'mosque' && account.active), [accountRows]);
   const [accountId, setAccountId] = useState('');
   const [periodStart, setPeriodStart] = useState('');
@@ -106,6 +114,7 @@ export default function BankReconciliationPanel({ accountRows }: { accountRows: 
   const [lineAmount, setLineAmount] = useState('');
   const [lineReference, setLineReference] = useState('');
   const [fileError, setFileError] = useState('');
+  const [successText, setSuccessText] = useState('');
   const [selectedMatch, setSelectedMatch] = useState<Record<string, string>>({});
   const reconciliationQuery = useQuery({
     queryKey: ['bank-reconciliations', mosqueId],
@@ -208,6 +217,7 @@ export default function BankReconciliationPanel({ accountRows }: { accountRows: 
       setLineDescription('');
       setLineAmount('');
       setLineReference('');
+      setSuccessText(t('savedSuccessfully'));
       await cache.invalidateQueries({ queryKey: ['bank-statement-lines', selectedId] });
     },
   });
@@ -220,6 +230,7 @@ export default function BankReconciliationPanel({ accountRows }: { accountRows: 
       if (error) throw error;
     },
     onSuccess: async () => {
+      setSuccessText(t('savedSuccessfully'));
       await Promise.all([
         cache.invalidateQueries({ queryKey: ['bank-statement-lines', selectedId] }),
         cache.invalidateQueries({ queryKey: ['bank-reconciliation-transactions'] }),
@@ -235,6 +246,7 @@ export default function BankReconciliationPanel({ accountRows }: { accountRows: 
     },
     onSuccess: async () => {
       setSelectedId('');
+      setSuccessText(t('savedSuccessfully'));
       await Promise.all([
         cache.invalidateQueries({ queryKey: ['bank-reconciliations'] }),
         cache.invalidateQueries({ queryKey: ['bank-account-balances'] }),
@@ -251,6 +263,7 @@ export default function BankReconciliationPanel({ accountRows }: { accountRows: 
       if (error) throw error;
     },
     onSuccess: async () => {
+      setSuccessText(t('deletedSuccessfully'));
       await cache.invalidateQueries({ queryKey: ['bank-statement-lines', selectedId] });
     },
   });
@@ -277,6 +290,7 @@ export default function BankReconciliationPanel({ accountRows }: { accountRows: 
   return <Stack spacing={2.2}>
     {errorMessage && <Alert severity="error">{errorMessage instanceof Error ? errorMessage.message : t('unexpectedError')}</Alert>}
     {fileError && <Alert severity="error">{fileError}</Alert>}
+    {successText && <Alert severity="success" onClose={() => setSuccessText('')}>{successText}</Alert>}
     {importCsv.isSuccess && <Alert severity="success">{t('statementLinesImported')}</Alert>}
     {createReconciliation.isSuccess && <Alert severity="success">{t('reconciliationStarted')}</Alert>}
     <Card><CardContent>
@@ -342,18 +356,20 @@ export default function BankReconciliationPanel({ accountRows }: { accountRows: 
                 && !(lineQuery.data ?? []).some((other) => other.matched_transaction_id === transaction.id);
             });
             return <TableRow key={String(line.id)}>
-              <TableCell>{String(line.transaction_date)}</TableCell>
-              <TableCell>{String(line.description)}</TableCell>
-              <TableCell>{Number(line.amount).toLocaleString()}</TableCell>
+              <TableCell>{formatDate(String(line.transaction_date))}</TableCell>
+              <TableCell>{demo ? localizeDemoText(String(line.description), locale) : String(line.description)}</TableCell>
+              <TableCell>{formatAmount(Number(line.amount))}</TableCell>
               <TableCell>{String(line.reference ?? '—')}</TableCell>
               <TableCell sx={{ minWidth: 240 }}>
                 {line.matched_transaction_id
-                  ? String(transactions.find((transaction) => transaction.id === line.matched_transaction_id)?.description ?? t('matched'))
+                  ? demo
+                    ? localizeDemoText(transactions.find((transaction) => transaction.id === line.matched_transaction_id)?.description ?? t('matched'), locale)
+                    : String(transactions.find((transaction) => transaction.id === line.matched_transaction_id)?.description ?? t('matched'))
                   : <Stack direction="row" spacing={1}>
                     <TextField select size="small" label={t('transaction')} value={selectedMatch[String(line.id)] ?? ''}
                       onChange={(event) => setSelectedMatch({ ...selectedMatch, [String(line.id)]: event.target.value })}>
                       {candidates.map((transaction) => <MenuItem key={String(transaction.id)} value={String(transaction.id)}>
-                        {String(transaction.transaction_date)} · {String(transaction.description)} · {Number(transaction.amount).toLocaleString()}
+                        {formatDate(String(transaction.transaction_date))} · {demo ? localizeDemoText(transaction.description, locale) : String(transaction.description)} · {formatAmount(Number(transaction.amount))}
                       </MenuItem>)}
                     </TextField>
                     <Button size="small" disabled={!selectedMatch[String(line.id)] || matchLine.isPending}

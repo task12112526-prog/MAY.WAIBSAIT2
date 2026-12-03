@@ -4,13 +4,13 @@
   font-family: Inter, 'Noto Sans Arabic', sans-serif;
   font-synthesis: none;
   text-rendering: optimizeLegibility;
-  color: #172b25;
-  background: #f4f7f5;
+  color: #1d2939;
+  background: #f4f6fa;
   font-optical-sizing: auto;
 }
 
 * { box-sizing: border-box; }
-body { margin: 0; min-width: 360px; min-height: 100vh; background: #f4f7f5; }
+body { margin: 0; width: 100%; min-width: 280px; min-height: 100vh; background: #f4f6fa; overflow-x: hidden; }
 button, input, textarea, select { font: inherit; }
 html[lang="ur"] body,
 html[lang="ur"] button,
@@ -25,6 +25,13 @@ html[lang="ur"] select {
 .latin { direction: ltr; text-align: left; }
 .ltr { direction: ltr; }
 .MuiTableRow-root { transition: background-color .16s ease; }
-.MuiTableBody-root .MuiTableRow-root:hover { background-color: #f4f8f5; }
+.MuiTableBody-root .MuiTableRow-root:hover { background-color: #f2f5fa; }
 .Mui-focusVisible { outline: 3px solid rgba(196, 150, 66, .55); outline-offset: 2px; }
-@media (max-width: 700px) { body { min-width: 320px; } }
+@media (max-width: 700px) {
+  body { min-width: 280px; }
+  #root { width: 100%; }
+  .MuiDialog-paper { width: calc(100% - 24px) !important; max-width: none !important; margin: 12px !important; }
+  .MuiDialog-paperFullScreen { width: 100% !important; max-width: none !important; height: 100% !important; max-height: none !important; margin: 0 !important; border-radius: 0 !important; }
+  .MuiDialogActions-root { padding-bottom: max(16px, env(safe-area-inset-bottom)) !important; }
+  .MuiTablePagination-toolbar { flex-wrap: wrap; row-gap: 4px; }
+}

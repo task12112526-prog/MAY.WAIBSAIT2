@@ -5,7 +5,7 @@ import {
   MosqueRounded, PaymentsRounded, TrendingDownRounded, TrendingUpRounded,
 } from '@mui/icons-material';
 import {
-  Alert, Box, Grid, Paper, Skeleton, Stack, Typography,
+  Alert, Box, Grid, Paper, Skeleton, Stack, Typography, useTheme,
 } from '@mui/material';
 import {
   Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis,
@@ -16,6 +16,7 @@ import { resourceRepository } from '../../services/repository';
 import type { MosqueSummary } from '../../types';
 import PageHeading, { SummaryCard } from '../../components/PageHeading';
 import { useMosqueScope } from '../mosques/MosqueScope';
+import { isLocalDemoEnabled, localizeDemoText } from '../../services/localDemo';
 
 const currency = import.meta.env.VITE_CURRENCY || 'PKR';
 
@@ -31,10 +32,25 @@ function DashboardSkeleton() {
 
 function SummaryContent({ summary }: { summary: MosqueSummary }) {
   const { t, locale } = useI18n();
+  const demo = isLocalDemoEnabled();
   const { role } = useAuth();
+  const theme = useTheme();
   const canFinance = role && ['admin', 'mosque_manager', 'accountant'].includes(role);
   const canProperty = role && ['admin', 'mosque_manager', 'property_manager'].includes(role);
   const canCommunity = role && ['admin', 'mosque_manager', 'imam', 'committee'].includes(role);
+  const formatDate = (value: string) => {
+    const dateOnly = /^\d{4}-\d{2}-\d{2}$/.test(value);
+    const date = new Date(dateOnly ? `${value}T00:00:00Z` : value);
+    return Number.isFinite(date.getTime())
+      ? new Intl.DateTimeFormat(locale === 'ur' ? 'ur-PK' : 'en-PK', { dateStyle: 'medium', ...(dateOnly ? { timeZone: 'UTC' } : {}) }).format(date)
+      : value;
+  };
+  const formatMonth = (value: string) => {
+    const date = new Date(`${value} 1, 2000`);
+    return Number.isFinite(date.getTime())
+      ? new Intl.DateTimeFormat(locale === 'ur' ? 'ur-PK' : 'en-PK', { month: 'short' }).format(date)
+      : value;
+  };
   const cards = [
     ...(canFinance ? [
       { label: t('incomeThisMonth'), value: money(summary.incomeThisMonth, locale), icon: <TrendingUpRounded />, tint: '#e7f4ec' },
@@ -43,7 +59,7 @@ function SummaryContent({ summary }: { summary: MosqueSummary }) {
     ] : []),
     ...(canProperty ? [
       { label: t('outstandingRent'), value: money(summary.outstandingRent, locale), icon: <PaymentsRounded />, tint: '#fff4df' },
-      { label: t('occupancy'), value: `${summary.occupiedProperties} / ${summary.totalProperties}`, icon: <HomeWorkRounded />, tint: '#e9effa' },
+      { label: t('occupancy'), value: `${summary.occupiedProperties.toLocaleString(locale === 'ur' ? 'ur-PK' : 'en-US')} / ${summary.totalProperties.toLocaleString(locale === 'ur' ? 'ur-PK' : 'en-US')}`, icon: <HomeWorkRounded />, tint: '#e9effa' },
     ] : []),
     ...(canCommunity ? [
       { label: t('worshipperCount'), value: summary.worshipperCount.toLocaleString(locale === 'ur' ? 'ur-PK' : 'en-US'), icon: <GroupsRounded />, tint: '#e9f3f3' },
@@ -60,15 +76,15 @@ function SummaryContent({ summary }: { summary: MosqueSummary }) {
           <ResponsiveContainer width="100%" height="100%">
             <AreaChart data={summary.monthlyTrend} margin={{ top: 8, right: 12, left: 0, bottom: 0 }}>
               <defs>
-                <linearGradient id="incomeFill" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="#176b55" stopOpacity={0.24} /><stop offset="95%" stopColor="#176b55" stopOpacity={0} /></linearGradient>
-                <linearGradient id="expenseFill" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor="#b89147" stopOpacity={0.2} /><stop offset="95%" stopColor="#b89147" stopOpacity={0} /></linearGradient>
+                <linearGradient id="incomeFill" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor={theme.palette.primary.main} stopOpacity={0.24} /><stop offset="95%" stopColor={theme.palette.primary.main} stopOpacity={0} /></linearGradient>
+                <linearGradient id="expenseFill" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stopColor={theme.palette.secondary.main} stopOpacity={0.2} /><stop offset="95%" stopColor={theme.palette.secondary.main} stopOpacity={0} /></linearGradient>
               </defs>
-              <CartesianGrid stroke="#e8ebe6" vertical={false} />
-              <XAxis dataKey="month" tickLine={false} axisLine={false} />
+              <CartesianGrid stroke={theme.palette.divider} vertical={false} />
+              <XAxis dataKey="month" tickLine={false} axisLine={false} tickFormatter={(value: string) => formatMonth(value)} />
               <YAxis tickLine={false} axisLine={false} width={72} tickFormatter={(value: number) => new Intl.NumberFormat(locale === 'ur' ? 'ur-PK' : 'en-PK', { notation: 'compact' }).format(value)} />
               <Tooltip formatter={(value) => money(Number(value), locale)} />
-              <Area type="monotone" dataKey="income" name={t('income')} stroke="#176b55" fill="url(#incomeFill)" strokeWidth={2.5} />
-              <Area type="monotone" dataKey="expenses" name={t('expense')} stroke="#b89147" fill="url(#expenseFill)" strokeWidth={2.5} />
+              <Area type="monotone" dataKey="income" name={t('income')} stroke={theme.palette.primary.main} fill="url(#incomeFill)" strokeWidth={2.5} />
+              <Area type="monotone" dataKey="expenses" name={t('expense')} stroke={theme.palette.secondary.main} fill="url(#expenseFill)" strokeWidth={2.5} />
             </AreaChart>
           </ResponsiveContainer>
         </Box>
@@ -88,7 +104,7 @@ function SummaryContent({ summary }: { summary: MosqueSummary }) {
         <Typography variant="h6">{t('recentTransactions')}</Typography>
         {summary.recentTransactions.length === 0 ? <Typography color="text.secondary" mt={2}>{t('noTransactions')}</Typography>
           : <Stack spacing={1} mt={1.8}>{summary.recentTransactions.map((transaction) => <Stack key={transaction.id} direction="row" justifyContent="space-between" gap={2} sx={{ py: 1, borderBottom: '1px solid', borderColor: 'divider' }}>
-            <Box minWidth={0}><Typography fontWeight={650} noWrap>{transaction.description ?? t(transaction.category)}</Typography><Typography variant="caption" color="text.secondary">{transaction.entry_date} · {t(transaction.category)}</Typography></Box>
+            <Box minWidth={0}><Typography fontWeight={650} noWrap>{demo ? localizeDemoText(transaction.description ?? t(transaction.category), locale) : transaction.description ?? t(transaction.category)}</Typography><Typography variant="caption" color="text.secondary">{formatDate(transaction.entry_date)} · {t(transaction.category)}</Typography></Box>
             <Typography fontWeight={700} color={transaction.entry_type === 'income' ? 'success.main' : 'error.main'} whiteSpace="nowrap">{transaction.entry_type === 'expense' ? '−' : '+'}{money(transaction.amount, locale)}</Typography>
           </Stack>)}</Stack>}
       </Paper>
@@ -98,8 +114,8 @@ function SummaryContent({ summary }: { summary: MosqueSummary }) {
         <Typography variant="h6">{t('upcomingPrograms')}</Typography>
         {summary.upcomingPrograms.length === 0 ? <Typography color="text.secondary" mt={2}>{t('noUpcomingPrograms')}</Typography>
           : <Stack spacing={1} mt={1.8}>{summary.upcomingPrograms.map((program) => <Stack key={program.id} direction="row" justifyContent="space-between" gap={2} sx={{ py: 1, borderBottom: '1px solid', borderColor: 'divider' }}>
-            <Box minWidth={0}><Typography fontWeight={650} noWrap>{program.name}</Typography><Typography variant="caption" color="text.secondary">{t(program.program_type)}</Typography></Box>
-            <Typography variant="body2" dir="ltr" color="text.secondary">{new Date(program.starts_at).toLocaleDateString(locale === 'ur' ? 'ur-PK' : 'en-PK')}</Typography>
+            <Box minWidth={0}><Typography fontWeight={650} noWrap>{demo ? localizeDemoText(program.name, locale) : program.name}</Typography><Typography variant="caption" color="text.secondary">{t(program.program_type)}</Typography></Box>
+            <Typography variant="body2" dir="ltr" color="text.secondary">{formatDate(program.starts_at)}</Typography>
           </Stack>)}</Stack>}
       </Paper>
     </Grid>

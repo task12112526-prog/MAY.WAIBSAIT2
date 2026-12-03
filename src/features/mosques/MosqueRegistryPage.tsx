@@ -1,20 +1,21 @@
-import { useMemo, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
-import { AddRounded, DeleteOutlineRounded, EditOutlined, MosqueRounded } from '@mui/icons-material';
+import { useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
+import { AddRounded, ArrowBackRounded, DeleteOutlineRounded, EditOutlined, MosqueRounded } from '@mui/icons-material';
 import {
   Alert, Box, Button, Card, CardContent, CircularProgress, Dialog, DialogActions,
   DialogContent, DialogTitle, IconButton, MenuItem, Paper, Stack, Tab, Tabs, Table,
-  TableBody, TableCell, TableContainer, TableHead, TableRow, TextField, Typography,
+  TableBody, TableCell, TableContainer, TableHead, TableRow, TextField, Typography, useMediaQuery, useTheme,
 } from '@mui/material';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '../auth/AuthProvider';
 import PageHeading from '../../components/PageHeading';
 import { useI18n } from '../../i18n';
 import {
-  isLocalDemoEnabled, localDemoImportAdministrativeAreas, localDemoList, localDemoRemove, localDemoSave,
+  isLocalDemoEnabled, localDemoImportAdministrativeAreas, localDemoList, localDemoRemove, localDemoSave, localizeDemoText,
 } from '../../services/localDemo';
 import { requireSupabaseConfig, supabase } from '../../lib/supabase';
 import type { DbRow } from '../../types';
 import { csvRecords } from '../../utils/csv';
+import { useSearchParams } from 'react-router-dom';
 
 type AreaType = 'country' | 'province' | 'division' | 'district' | 'tehsil' | 'town' | 'union_council';
 type Area = DbRow & { id: string; parent_id: string | null; area_type: AreaType; name_en: string; name_ur: string | null; seeded: boolean };
@@ -23,7 +24,7 @@ type FacilityKey = 'prayer_halls' | 'wudu_areas' | 'washrooms' | 'cameras' | 're
 type FacilityDetail = { count: number; condition: string; note: string };
 type Facilities = Record<FacilityKey, FacilityDetail>;
 type Mosque = DbRow & {
-  id: string; name: string; registration_number: string | null; administrative_area_id: string; imam_staff_id: string | null;
+  id: string; name: string; mosque_code?: string; registration_number: string | null; administrative_area_id: string; imam_staff_id: string | null;
   facilities: Partial<Facilities>; status: string;
 };
 
@@ -119,19 +120,27 @@ function parseAdministrativeAreaCsv(text: string): DbRow[] {
 
 export default function MosqueRegistryPage() {
   const { t, locale } = useI18n();
+  const theme = useTheme();
+  const mobile = useMediaQuery(theme.breakpoints.down('sm'));
   const { role } = useAuth();
   const cache = useQueryClient();
+  const [searchParams, setSearchParams] = useSearchParams();
   const demo = isLocalDemoEnabled();
   const canManage = role === 'admin' || role === 'mosque_manager';
   const isAdmin = role === 'admin';
-  const [tab, setTab] = useState(0);
+  const [tab, setTab] = useState(() => searchParams.get('tab') === 'areas' ? 1 : 0);
   const [search, setSearch] = useState('');
   const [importedAreaCount, setImportedAreaCount] = useState<number | null>(null);
+  const [successText, setSuccessText] = useState('');
   const areaFileRef = useRef<HTMLInputElement>(null);
   const [mosqueDialog, setMosqueDialog] = useState(false);
+  const [mosqueStep, setMosqueStep] = useState(0);
+  const mosqueFormRef = useRef<HTMLFormElement>(null);
   const [editingMosque, setEditingMosque] = useState<Mosque | null>(null);
   const [mosqueForm, setMosqueForm] = useState(emptyMosque);
   const [areaDialog, setAreaDialog] = useState(false);
+  const [areaStep, setAreaStep] = useState(0);
+  const areaFormRef = useRef<HTMLFormElement>(null);
   const [editingArea, setEditingArea] = useState<Area | null>(null);
   const [areaType, setAreaType] = useState<AreaType>('province');
   const [areaParent, setAreaParent] = useState('');
@@ -139,6 +148,19 @@ export default function MosqueRegistryPage() {
   const [areaNameUr, setAreaNameUr] = useState('');
   const [areaCode, setAreaCode] = useState('');
   const [areaSourceNote, setAreaSourceNote] = useState('');
+
+  useEffect(() => {
+    const form = searchParams.get('new');
+    if (!form || !canManage) return;
+    if (form === 'mosque') openMosque();
+    if (form === 'area') {
+      setTab(1);
+      openArea();
+    }
+    const next = new URLSearchParams(searchParams);
+    next.delete('new');
+    setSearchParams(next, { replace: true });
+  }, [canManage, searchParams, setSearchParams]);
 
   const areasQuery = useQuery<Area[]>({
     queryKey: ['administrative-areas'],
@@ -194,7 +216,7 @@ export default function MosqueRegistryPage() {
   const matchingMosques = useMemo(() => {
     const term = search.trim().toLocaleLowerCase();
     return (mosquesQuery.data ?? []).filter((mosque) => !term
-      || [mosque.name, mosque.registration_number, mosque.address, imamById.get(mosque.imam_staff_id ?? '')?.full_name]
+      || [mosque.name, mosque.mosque_code, mosque.registration_number, mosque.address, imamById.get(mosque.imam_staff_id ?? '')?.full_name]
         .some((value) => String(value ?? '').toLocaleLowerCase().includes(term)));
   }, [imamById, mosquesQuery.data, search]);
 
@@ -243,6 +265,7 @@ export default function MosqueRegistryPage() {
     onSuccess: async () => {
       setMosqueDialog(false);
       setEditingMosque(null);
+      setSuccessText(t('savedSuccessfully'));
       await Promise.all([
         cache.invalidateQueries({ queryKey: ['mosque-registrations'] }),
         cache.invalidateQueries({ queryKey: ['mosque-options'] }),
@@ -286,6 +309,7 @@ export default function MosqueRegistryPage() {
     onSuccess: async () => {
       setAreaDialog(false);
       setEditingArea(null);
+      setSuccessText(t('savedSuccessfully'));
       await cache.invalidateQueries({ queryKey: ['administrative-areas'] });
     },
   });
@@ -326,6 +350,7 @@ export default function MosqueRegistryPage() {
   }
 
   function openMosque(mosque?: Mosque) {
+    setMosqueStep(0);
     setEditingMosque(mosque ?? null);
     if (!mosque) {
       setMosqueForm(emptyMosque());
@@ -359,6 +384,7 @@ export default function MosqueRegistryPage() {
   }
 
   function openArea(area?: Area) {
+    setAreaStep(0);
     setEditingArea(area ?? null);
     setAreaType(area?.area_type ?? 'province');
     setAreaParent(String(area?.parent_id ?? ''));
@@ -371,11 +397,23 @@ export default function MosqueRegistryPage() {
 
   function submitMosque(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (mosqueStep < 2) {
+      if (!mosqueFormRef.current?.reportValidity()) return;
+      setMosqueStep((current) => current + 1);
+      return;
+    }
+    setSuccessText('');
     saveMosque.mutate();
   }
 
   function submitArea(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (areaStep < 1) {
+      if (!areaFormRef.current?.reportValidity()) return;
+      setAreaStep((current) => current + 1);
+      return;
+    }
+    setSuccessText('');
     saveArea.mutate();
   }
 
@@ -408,6 +446,7 @@ export default function MosqueRegistryPage() {
         areasQuery.error ?? imamsQuery.error ?? mosquesQuery.error ?? saveMosque.error ?? saveArea.error ?? deleteMosque.error ?? deleteArea.error ?? importAreas.error,
       )}</Alert>}
     {importedAreaCount !== null && <Alert severity="success" sx={{ mb: 2 }}>{t('administrativeAreasImported').replace('{count}', importedAreaCount.toLocaleString())}</Alert>}
+    {successText && <Alert severity="success" sx={{ mb: 2 }} onClose={() => setSuccessText('')}>{successText}</Alert>}
     <Paper variant="outlined" sx={{ borderRadius: 3, overflow: 'hidden' }}>
       <Tabs value={tab} onChange={(_, value: number) => setTab(value)} variant="scrollable" scrollButtons="auto">
         <Tab label={t('registeredMosques')} />
@@ -421,11 +460,12 @@ export default function MosqueRegistryPage() {
             ? <Alert severity="info">{t('noMosquesRegistered')}</Alert>
             : <TableContainer sx={{ overflowX: 'auto' }}><Table size="small">
               <TableHead><TableRow>
-                {[t('mosqueName'), t('registrationNumber'), t('administrativeArea'), t('imam'), t('landArea'), t('facilitySummary'), t('status'), ...(canManage ? [t('actions')] : [])]
+                {[t('mosqueName'), t('mosqueCode'), t('registrationNumber'), t('administrativeArea'), t('imam'), t('landArea'), t('facilitySummary'), t('status'), ...(canManage ? [t('actions')] : [])]
                   .map((label) => <TableCell key={label} sx={{ fontWeight: 750, whiteSpace: 'nowrap' }}>{label}</TableCell>)}
               </TableRow></TableHead>
               <TableBody>{matchingMosques.map((mosque) => <TableRow key={mosque.id} hover>
-                <TableCell>{mosque.name}</TableCell>
+                <TableCell>{localizeDemoText(mosque.name, demo ? locale : 'en')}</TableCell>
+                <TableCell>{mosque.mosque_code || '—'}</TableCell>
                 <TableCell>{mosque.registration_number || '—'}</TableCell>
                 <TableCell>{makeAreaPath(mosque.administrative_area_id, areas, locale, t)}</TableCell>
                 <TableCell>{imamById.get(mosque.imam_staff_id ?? '')?.full_name || '—'}</TableCell>
@@ -464,16 +504,24 @@ export default function MosqueRegistryPage() {
       </Stack>}
     </Paper>
 
-    <Dialog open={mosqueDialog} onClose={() => setMosqueDialog(false)} fullWidth maxWidth="md">
-      <Box component="form" onSubmit={submitMosque}>
+    <Dialog open={mosqueDialog} onClose={() => setMosqueDialog(false)} fullWidth maxWidth="md" fullScreen={mobile}>
+      <Box component="form" ref={mosqueFormRef} onSubmit={submitMosque}>
         <DialogTitle>{editingMosque ? t('editMosque') : t('registerMosque')}</DialogTitle>
         <DialogContent dividers>
           <Stack spacing={2} pt={0.5}>
             {saveMosque.error && <Alert severity="error">{saveMosque.error.message}</Alert>}
+            <Typography variant="body2" color="text.secondary">{t('step')} {mosqueStep + 1} {t('of')} 3</Typography>
+            <Box sx={{ height: 5, borderRadius: 3, bgcolor: 'action.hover', overflow: 'hidden' }}>
+              <Box sx={{ height: '100%', width: `${((mosqueStep + 1) / 3) * 100}%`, bgcolor: 'primary.main', transition: 'width .2s ease' }} />
+            </Box>
+            {mosqueStep === 0 && <>
             <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5}>
               <TextField required fullWidth label={t('mosqueName')} value={mosqueForm.name} onChange={(event) => setMosqueForm((form) => ({ ...form, name: event.target.value }))} />
               <TextField fullWidth label={t('registrationNumber')} value={mosqueForm.registration_number} onChange={(event) => setMosqueForm((form) => ({ ...form, registration_number: event.target.value }))} />
             </Stack>
+            {editingMosque
+              ? <TextField fullWidth label={t('mosqueCode')} value={editingMosque.mosque_code ?? '—'} InputProps={{ readOnly: true }} />
+              : <Typography variant="body2" color="text.secondary">{t('mosqueCodeAssignedOnSave')}</Typography>}
             <TextField required select label={t('administrativeArea')} value={mosqueForm.administrative_area_id}
               helperText={t('administrativeAreaHelp')}
               onChange={(event) => setMosqueForm((form) => ({ ...form, administrative_area_id: event.target.value }))}>
@@ -488,6 +536,8 @@ export default function MosqueRegistryPage() {
               {availableImams.map((imam) => <MenuItem key={imam.id} value={imam.id}>{imam.full_name}</MenuItem>)}
             </TextField>
             <TextField multiline minRows={2} label={t('address')} value={mosqueForm.address} onChange={(event) => setMosqueForm((form) => ({ ...form, address: event.target.value }))} />
+            </>}
+            {mosqueStep === 1 && <>
             <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5}>
               <TextField fullWidth type="date" slotProps={{ inputLabel: { shrink: true } }} label={t('registeredOn')} value={mosqueForm.registered_on} onChange={(event) => setMosqueForm((form) => ({ ...form, registered_on: event.target.value }))} />
               <TextField fullWidth label={t('registrationAuthority')} value={mosqueForm.registration_authority} onChange={(event) => setMosqueForm((form) => ({ ...form, registration_authority: event.target.value }))} />
@@ -520,23 +570,37 @@ export default function MosqueRegistryPage() {
               <TextField fullWidth size="small" label={t('notes')} value={mosqueForm.facilities[key].note}
                 onChange={(event) => setMosqueForm((form) => ({ ...form, facilities: { ...form.facilities, [key]: { ...form.facilities[key], note: event.target.value } } }))} />
             </Stack>)}
+            </>}
+            {mosqueStep === 2 && <>
             <Typography fontWeight={750}>{t('contactInformation')}</Typography>
             <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5}>
               <TextField fullWidth label={t('contactName')} value={mosqueForm.contact_name} onChange={(event) => setMosqueForm((form) => ({ ...form, contact_name: event.target.value }))} />
               <TextField fullWidth label={t('phone')} value={mosqueForm.contact_phone} onChange={(event) => setMosqueForm((form) => ({ ...form, contact_phone: event.target.value }))} />
             </Stack>
             <TextField multiline minRows={2} label={t('notes')} value={mosqueForm.notes} onChange={(event) => setMosqueForm((form) => ({ ...form, notes: event.target.value }))} />
+            </>}
           </Stack>
         </DialogContent>
-        <DialogActions><Button onClick={() => setMosqueDialog(false)}>{t('cancel')}</Button><Button type="submit" variant="contained" disabled={saveMosque.isPending}>{saveMosque.isPending ? <CircularProgress size={18} /> : t('save')}</Button></DialogActions>
+        <DialogActions>
+          <Button onClick={() => setMosqueDialog(false)}>{t('cancel')}</Button>
+          {mosqueStep > 0 && <Button color="inherit" startIcon={<ArrowBackRounded />} onClick={() => setMosqueStep((current) => current - 1)} disabled={saveMosque.isPending}>{t('previousStep')}</Button>}
+          <Button type="submit" variant="contained" endIcon={mosqueStep < 2 ? <AddRounded /> : undefined} disabled={saveMosque.isPending}>
+            {saveMosque.isPending ? <CircularProgress size={18} /> : mosqueStep < 2 ? t('nextStep') : t('save')}
+          </Button>
+        </DialogActions>
       </Box>
     </Dialog>
 
-    <Dialog open={areaDialog} onClose={() => setAreaDialog(false)} fullWidth maxWidth="sm">
-      <Box component="form" onSubmit={submitArea}>
+    <Dialog open={areaDialog} onClose={() => setAreaDialog(false)} fullWidth maxWidth="sm" fullScreen={mobile}>
+      <Box component="form" ref={areaFormRef} onSubmit={submitArea}>
         <DialogTitle>{editingArea ? t('editAdministrativeArea') : t('addAdministrativeArea')}</DialogTitle>
         <DialogContent dividers><Stack spacing={2} pt={0.5}>
           {saveArea.error && <Alert severity="error">{saveArea.error.message}</Alert>}
+          <Typography variant="body2" color="text.secondary">{t('step')} {areaStep + 1} {t('of')} 2</Typography>
+          <Box sx={{ height: 5, borderRadius: 3, bgcolor: 'action.hover', overflow: 'hidden' }}>
+            <Box sx={{ height: '100%', width: `${((areaStep + 1) / 2) * 100}%`, bgcolor: 'primary.main', transition: 'width .2s ease' }} />
+          </Box>
+          {areaStep === 0 && <>
           <TextField select label={t('areaLevel')} value={areaType} disabled={Boolean(editingArea)}
             onChange={(event) => { setAreaType(event.target.value as AreaType); setAreaParent(''); }}>
             {areaTypes.map((type) => <MenuItem key={type} value={type}>{t(`areaLevel_${type}`)}</MenuItem>)}
@@ -546,11 +610,20 @@ export default function MosqueRegistryPage() {
               .map((area) => <MenuItem key={area.id} value={area.id}>{`${t(`areaLevel_${area.area_type}`)} · ${makeAreaPath(area.id, areas, locale, t)}`}</MenuItem>)}
           </TextField>}
           <TextField required label={t('nameEnglish')} value={areaNameEn} onChange={(event) => setAreaNameEn(event.target.value)} />
+          </>}
+          {areaStep === 1 && <>
           <TextField label={t('nameUrdu')} value={areaNameUr} onChange={(event) => setAreaNameUr(event.target.value)} />
           <TextField label={t('areaCode')} value={areaCode} onChange={(event) => setAreaCode(event.target.value)} />
           <TextField multiline minRows={2} label={t('areaCodeSource')} value={areaSourceNote} onChange={(event) => setAreaSourceNote(event.target.value)} />
+          </>}
         </Stack></DialogContent>
-        <DialogActions><Button onClick={() => setAreaDialog(false)}>{t('cancel')}</Button><Button type="submit" variant="contained" disabled={saveArea.isPending}>{saveArea.isPending ? <CircularProgress size={18} /> : t('save')}</Button></DialogActions>
+        <DialogActions>
+          <Button onClick={() => setAreaDialog(false)}>{t('cancel')}</Button>
+          {areaStep > 0 && <Button color="inherit" startIcon={<ArrowBackRounded />} onClick={() => setAreaStep((current) => current - 1)} disabled={saveArea.isPending}>{t('previousStep')}</Button>}
+          <Button type="submit" variant="contained" endIcon={areaStep < 1 ? <AddRounded /> : undefined} disabled={saveArea.isPending}>
+            {saveArea.isPending ? <CircularProgress size={18} /> : areaStep < 1 ? t('nextStep') : t('save')}
+          </Button>
+        </DialogActions>
       </Box>
     </Dialog>
   </Box>;

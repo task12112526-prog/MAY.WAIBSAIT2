@@ -2,7 +2,7 @@ import { Box, Stack, Typography } from '@mui/material';
 import type { ReactNode } from 'react';
 
 export default function PageHeading({ title, description, action }: { title: string; description?: string; action?: ReactNode }) {
-  return <Stack direction={{ xs: 'column', sm: 'row' }} justifyContent="space-between" alignItems={{ xs: 'stretch', sm: 'center' }} gap={2} mb={3} sx={{ position: 'relative', pl: { xs: 1.5, sm: 2 }, py: 0.6, '&::before': { content: '""', position: 'absolute', insetInlineStart: 0, top: 3, bottom: 3, width: 4, borderRadius: 4, background: 'linear-gradient(180deg, #c49642, #176b55)' } }}>
+  return <Stack direction={{ xs: 'column', sm: 'row' }} justifyContent="space-between" alignItems={{ xs: 'stretch', sm: 'center' }} gap={2} mb={3} sx={{ position: 'relative', pl: { xs: 1.5, sm: 2 }, py: 0.6, '&::before': { content: '""', position: 'absolute', insetInlineStart: 0, top: 3, bottom: 3, width: 4, borderRadius: 4, background: 'linear-gradient(180deg, #bd913d, #1b365d)' } }}>
     <Box><Typography variant="h4" fontSize={{ xs: 25, sm: 30 }}>{title}</Typography>{description && <Typography color="text.secondary" mt={0.7} fontSize={14}>{description}</Typography>}</Box>
     {action && <Box flexShrink={0}>{action}</Box>}
   </Stack>;

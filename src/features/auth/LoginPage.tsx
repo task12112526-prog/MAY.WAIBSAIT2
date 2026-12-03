@@ -25,10 +25,10 @@ export default function LoginPage() {
     }
   }
 
-  return <Box minHeight="100vh" display="grid" sx={{ placeItems: 'center', px: 2, py: 4 }}>
-    <Card sx={{ width: '100%', maxWidth: 430, borderRadius: 5 }}>
-      <CardContent sx={{ p: { xs: 3, sm: 4 } }}>
-        <Stack spacing={3}>
+  return <Box minHeight="100vh" display="grid" sx={{ placeItems: 'center', px: { xs: 1.5, sm: 2 }, py: { xs: 2, sm: 4 }, overflowY: 'auto' }}>
+    <Card sx={{ width: '100%', maxWidth: 430, borderRadius: { xs: 3.5, sm: 5 }, boxShadow: { xs: '0 10px 30px rgba(22,58,43,.10)', sm: undefined } }}>
+      <CardContent sx={{ p: { xs: 2.25, sm: 4 } }}>
+        <Stack spacing={{ xs: 2, sm: 3 }}>
           <Box display="flex" justifyContent="flex-end"><Button size="small" color="inherit" onClick={() => setLocale(locale === 'ur' ? 'en' : 'ur')}>{locale === 'ur' ? 'English' : 'اردو'}</Button></Box>
           <Stack alignItems="center" spacing={1.2}>
             <Box sx={{ width: 58, height: 58, display: 'grid', placeItems: 'center', bgcolor: 'primary.light', color: 'primary.main', borderRadius: 3 }}><MosqueRounded fontSize="large" /></Box>

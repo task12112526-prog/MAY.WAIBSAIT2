@@ -1,11 +1,13 @@
-import { useState, type FormEvent } from 'react';
+import { useRef, useState, type FormEvent } from 'react';
 import {
   Alert, Box, Button, Card, CardContent, CircularProgress, MenuItem, Stack,
   Table, TableBody, TableCell, TableContainer, TableHead, TableRow, TextField, Typography,
 } from '@mui/material';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { FunctionsFetchError } from '@supabase/supabase-js';
 import { useAuth } from '../auth/AuthProvider';
 import { useI18n } from '../../i18n';
+import { AddRounded, ArrowBackRounded } from '@mui/icons-material';
 import { isLocalDemoEnabled } from '../../services/localDemo';
 import { supabase } from '../../lib/supabase';
 import { useMosqueScope } from '../mosques/MosqueScope';
@@ -25,6 +27,9 @@ const allowedRoles: MemberAccount['role'][] = ['imam', 'committee', 'worshipper'
 async function callMemberFunction<T>(body: ({ action: 'list'; mosque_id: string }) | ({ action: 'invite' } & InviteInput)): Promise<T> {
   const { data, error } = await supabase.functions.invoke<T>('manage-masjid-members', { body });
   if (error) {
+    if (error instanceof FunctionsFetchError) {
+      throw new Error('memberServiceUnavailable');
+    }
     if ('context' in error && error.context instanceof Response) {
       const payload: unknown = await error.context.clone().json().catch(() => null);
       if (payload && typeof payload === 'object' && 'error' in payload && typeof payload.error === 'string') {
@@ -40,6 +45,8 @@ async function callMemberFunction<T>(body: ({ action: 'list'; mosque_id: string 
 export default function MemberAccountsPage() {
   const { role } = useAuth();
   const { t } = useI18n();
+  const [inviteStep, setInviteStep] = useState(0);
+  const inviteFormRef = useRef<HTMLFormElement>(null);
   const { mosqueId } = useMosqueScope();
   const queryClient = useQueryClient();
   const [fullName, setFullName] = useState('');
@@ -56,6 +63,7 @@ export default function MemberAccountsPage() {
     onSuccess: async () => {
       setFullName('');
       setEmail('');
+      setInviteStep(0);
       await queryClient.invalidateQueries({ queryKey: ['member-accounts', mosqueId] });
     },
   });
@@ -66,6 +74,11 @@ export default function MemberAccountsPage() {
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (inviteStep === 0) {
+      if (!inviteFormRef.current?.reportValidity()) return;
+      setInviteStep(1);
+      return;
+    }
     invite.reset();
     const normalizedEmail = email.trim().toLowerCase();
     invite.mutate({ full_name: fullName.trim(), email: normalizedEmail, role: memberRole, mosque_id: mosqueId });
@@ -79,23 +92,34 @@ export default function MemberAccountsPage() {
       <Typography color="text.secondary" mt={0.5}>{t('memberAccountsDescription')}</Typography>
     </Box>
     {localDemo && <Alert severity="warning">{t('exitDemoBeforeInviting')}</Alert>}
-    {accounts.error && <Alert severity="error">{accounts.error.message}</Alert>}
-    {invite.error && <Alert severity="error">{invite.error.message}</Alert>}
+    {accounts.error && <Alert severity="error">{accounts.error.message === 'memberServiceUnavailable' ? t('memberServiceUnavailable') : accounts.error.message}</Alert>}
+    {invite.error && <Alert severity="error">{invite.error.message === 'memberServiceUnavailable' ? t('memberServiceUnavailable') : invite.error.message}</Alert>}
     {invite.isSuccess && <Alert severity="success">{t('inviteSent')}</Alert>}
 
     <Card>
       <CardContent>
         <Typography variant="h6" fontWeight={750} mb={2}>{t('inviteMember')}</Typography>
-        <Box component="form" onSubmit={submit}>
-          <Stack direction={{ xs: 'column', md: 'row' }} spacing={1.5} alignItems={{ md: 'flex-start' }}>
-            <TextField fullWidth required label={t('name')} value={fullName} onChange={(event) => setFullName(event.target.value)} inputProps={{ maxLength: 100 }} />
-            <TextField fullWidth required type="email" label={t('emailAddress')} value={email} onChange={(event) => setEmail(event.target.value)} />
-            <TextField select fullWidth label={t('role')} value={memberRole} onChange={(event) => setMemberRole(event.target.value as MemberAccount['role'])}>
-              {allowedRoles.map((option) => <MenuItem key={option} value={option}>{t(option)}</MenuItem>)}
-            </TextField>
-            <Button type="submit" variant="contained" disabled={localDemo || full || invite.isPending} sx={{ minWidth: 140, minHeight: 56 }}>
-              {invite.isPending ? <CircularProgress size={22} color="inherit" /> : t('sendInvite')}
-            </Button>
+        <Box component="form" ref={inviteFormRef} onSubmit={submit}>
+          <Stack spacing={1.5}>
+            <Typography variant="body2" color="text.secondary">{t('step')} {inviteStep + 1} {t('of')} 2</Typography>
+            <Box sx={{ height: 5, borderRadius: 3, bgcolor: 'action.hover', overflow: 'hidden' }}>
+              <Box sx={{ height: '100%', width: `${((inviteStep + 1) / 2) * 100}%`, bgcolor: 'primary.main', transition: 'width .2s ease' }} />
+            </Box>
+            {inviteStep === 0
+              ? <Stack direction={{ xs: 'column', md: 'row' }} spacing={1.5}>
+                <TextField fullWidth required label={t('name')} value={fullName} onChange={(event) => setFullName(event.target.value)} inputProps={{ maxLength: 100 }} />
+                <TextField fullWidth required type="email" label={t('emailAddress')} value={email} onChange={(event) => setEmail(event.target.value)} />
+              </Stack>
+              : <TextField select fullWidth label={t('role')} value={memberRole} onChange={(event) => setMemberRole(event.target.value as MemberAccount['role'])}>
+                {allowedRoles.map((option) => <MenuItem key={option} value={option}>{t(option)}</MenuItem>)}
+              </TextField>}
+            <Stack direction="row" justifyContent="space-between">
+              <Button type="button" color="inherit" startIcon={<ArrowBackRounded />} onClick={() => setInviteStep(0)} disabled={inviteStep === 0 || invite.isPending}>{t('previousStep')}</Button>
+              <Button type="submit" variant="contained" endIcon={inviteStep === 0 ? <AddRounded /> : undefined}
+                disabled={invite.isPending || (inviteStep === 1 && (localDemo || full))} sx={{ minWidth: 140, minHeight: 48 }}>
+                {invite.isPending ? <CircularProgress size={22} color="inherit" /> : inviteStep === 0 ? t('nextStep') : t('sendInvite')}
+              </Button>
+            </Stack>
           </Stack>
         </Box>
         <Typography variant="body2" color="text.secondary" mt={1.5}>{t('invitePasswordNote')}</Typography>
