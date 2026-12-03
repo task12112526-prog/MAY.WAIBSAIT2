@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import {
   AccountBalanceRounded, AccountBalanceWalletRounded, ArticleRounded, AssignmentRounded, BadgeRounded,
-  AccountTreeRounded, CalendarMonthRounded, CampaignRounded, DashboardRounded, GroupsRounded,
+  AccountTreeRounded, AssessmentRounded, CalendarMonthRounded, CampaignRounded, DashboardRounded, GroupsRounded,
   GavelRounded, HomeWorkRounded, LogoutRounded, MenuRounded, MosqueRounded, PeopleAltRounded,
   PaymentsRounded, PersonAddAltRounded, PlaceRounded, ReceiptLongRounded, RequestQuoteRounded, ScheduleRounded, SearchRounded,
   VolunteerActivismRounded, WaterDropRounded, WorkHistoryRounded,
@@ -31,6 +31,7 @@ const navGroups: NavGroup[] = [
   { title: 'operations', items: [
     { path: '/', label: 'dashboard', icon: <DashboardRounded />, roles: allRoles },
     { path: '/forms', label: 'allForms', icon: <AssignmentRounded />, roles: allRoles },
+    { path: '/reports', label: 'reports', icon: <AssessmentRounded />, roles: allRoles },
     { path: '/staff', label: 'staff', icon: <BadgeRounded />, roles: allStaff },
     { path: '/staff-interviews', label: 'staffInterviews', icon: <WorkHistoryRounded />, roles: allStaff },
     { path: '/mosques', label: 'mosqueRegistry', icon: <AccountTreeRounded />, roles: allStaff },
@@ -77,7 +78,7 @@ function WorkspaceSidebar({ onNavigate }: { onNavigate: () => void }) {
   const visibleGroups = navGroups
     .map((group) => ({ ...group, items: group.items.filter((item) =>
       role && item.roles.includes(role)
-      && (item.path === '/' || item.path === '/forms' || item.path === '/members')) }))
+      && (item.path === '/' || item.path === '/forms' || item.path === '/reports' || item.path === '/members')) }))
     .filter((group) => group.items.length);
   const selectedMosque = mosques.find((mosque) => mosque.id === mosqueId) ?? null;
 

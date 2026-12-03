@@ -1,165 +1,340 @@
-import { useMemo, useState } from 'react';
-import { DownloadRounded, PrintRounded, QueryStatsRounded } from '@mui/icons-material';
-import { Alert, Box, Button, Card, CardContent, Grid, MenuItem, Stack, Table, TableBody, TableCell, TableContainer, TableHead, TablePagination, TableRow, TextField, Typography } from '@mui/material';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { DataPanel, EmptyState, ErrorState, LoadingState, PageHeading } from '../../components/common';
-import { displayError, formatCurrency } from '../../lib/format';
-import { attendanceRepository, compensationRepository, departmentRepository, employeeRepository, jobTitleRepository } from '../../services/repositories';
-import type { AttendanceSummary, Compensation, Department, Employee, JobTitle } from '../../types';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import {
+  AccountBalanceRounded, AssessmentRounded, BadgeRounded, ExpandMoreRounded, GroupsRounded,
+  HomeWorkRounded, MosqueRounded, VisibilityRounded, DownloadRounded, PictureAsPdfRounded,
+} from '@mui/icons-material';
+import {
+  Accordion, AccordionDetails, AccordionSummary, Alert, Box, Button, Card, CardContent, Chip,
+  CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle, GlobalStyles, Grid, Stack, Table,
+  TableBody, TableCell, TableContainer, TableHead, TablePagination, TableRow, Typography,
+} from '@mui/material';
+import { useQuery } from '@tanstack/react-query';
+import { strToU8, zipSync } from 'fflate';
+import PageHeading from '../../components/PageHeading';
+import { useI18n } from '../../i18n';
+import { useAuth } from '../auth/AuthProvider';
+import { useMosqueScope } from '../mosques/MosqueScope';
+import { resources } from '../resources/definitions';
+import { resourceRepository } from '../../services/repository';
+import { isLocalDemoEnabled, localizeDemoText } from '../../services/localDemo';
+import type { DbRow, ResourceDefinition } from '../../types';
 
-type ReportType = 'employees' | 'departments' | 'job-titles' | 'compensation' | 'attendance';
-type ReportData = {
-  employees: Employee[];
-  departments: Department[];
-  titles: JobTitle[];
-  compensation: Compensation[];
-  attendance: AttendanceSummary[];
-  total: number;
-  departmentCounts: Record<string, number>;
-  titleCounts: Record<string, number>;
-  migrationWarning: boolean;
+type ReportGroup = 'administration' | 'staffGroup' | 'propertyRentalsGroup' | 'finance' | 'operations' | 'community';
+
+const groupOrder: { key: ReportGroup; icon: ReactNode }[] = [
+  { key: 'administration', icon: <AssessmentRounded /> },
+  { key: 'staffGroup', icon: <BadgeRounded /> },
+  { key: 'propertyRentalsGroup', icon: <HomeWorkRounded /> },
+  { key: 'finance', icon: <AccountBalanceRounded /> },
+  { key: 'operations', icon: <MosqueRounded /> },
+  { key: 'community', icon: <GroupsRounded /> },
+];
+
+const reportGroups: Record<string, ReportGroup> = {
+  'bank-accounts': 'finance',
+  'bank-transactions': 'finance',
+  'bank-cheques': 'finance',
+  staff: 'staffGroup',
+  properties: 'propertyRentalsGroup',
+  tenants: 'propertyRentalsGroup',
+  leases: 'propertyRentalsGroup',
+  'rent-dues': 'propertyRentalsGroup',
+  'rent-payments': 'propertyRentalsGroup',
+  'staff-payments': 'staffGroup',
+  'staff-benefits': 'staffGroup',
+  utilities: 'operations',
+  maintenance: 'operations',
+  transactions: 'finance',
+  donations: 'finance',
+  'prayer-times': 'operations',
+  attendance: 'operations',
+  worshippers: 'community',
+  programs: 'community',
+  registrations: 'community',
+  bookings: 'community',
+  announcements: 'community',
+  'legal-matters': 'administration',
 };
-type ReportRow = Record<string, string>;
 
-async function loadReportData(type: ReportType, page: number, pageSize: number, complete = false): Promise<ReportData> {
-  const empty = { employees: [], departments: [], titles: [], compensation: [], attendance: [], total: 0, departmentCounts: {}, titleCounts: {}, migrationWarning: false };
-  if (type === 'employees') {
-    const [employeeResult, departments, titles] = await Promise.all([
-      complete ? employeeRepository.list().then((rows) => ({ rows, total: rows.length })) : employeeRepository.listPage({
-        page, pageSize, search: '', departmentId: 'all', status: 'all', sortBy: 'First_Name', sortDirection: 'asc',
-      }),
-      departmentRepository.list(), jobTitleRepository.list(),
-    ]);
-    return { ...empty, employees: employeeResult.rows, total: employeeResult.total, departments, titles };
+const measureFields: Record<string, string> = {
+  'rent-dues': 'balance_due',
+  'rent-payments': 'amount',
+  'staff-payments': 'amount',
+  utilities: 'amount',
+  donations: 'amount',
+};
+
+const pageSize = 25;
+const excelMimeType = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+
+function excelColumn(index: number): string {
+  let number = index + 1;
+  let name = '';
+  while (number > 0) {
+    number -= 1;
+    name = String.fromCharCode(65 + (number % 26)) + name;
+    number = Math.floor(number / 26);
   }
-  if (type === 'departments') {
-    const [departments, summary] = await Promise.all([departmentRepository.list(), attendanceRepository.getDashboardSummary()]);
-    const departmentCounts = summary.departmentCounts;
-    return { ...empty, departments, total: departments.length, departmentCounts, migrationWarning: summary.migrationWarning };
-  }
-  if (type === 'job-titles') {
-    const [titles, summary] = await Promise.all([jobTitleRepository.list(), attendanceRepository.getDashboardSummary()]);
-    const titleCounts = summary.titleCounts;
-    return { ...empty, titles, total: titles.length, titleCounts, migrationWarning: summary.migrationWarning };
-  }
-  if (type === 'compensation') {
-    const result = complete
-      ? await compensationRepository.list().then((rows) => ({ rows, total: rows.length }))
-      : await compensationRepository.listPage({ page, pageSize, sortDirection: 'desc' });
-    const employees = complete
-      ? await employeeRepository.list()
-      : await employeeRepository.byIds([...new Set(result.rows.map((row) => row.Employee_ID))]);
-    return { ...empty, compensation: result.rows, employees, total: result.total };
-  }
-  const result = complete
-    ? await attendanceRepository.list().then((rows) => ({ rows, total: rows.length }))
-    : await attendanceRepository.listPage({ page, pageSize, sortDirection: 'desc' });
-  const employees = complete
-    ? await employeeRepository.list()
-    : await employeeRepository.byIds([...new Set(result.rows.map((row) => row.Employee_ID))]);
-  return { ...empty, attendance: result.rows, employees, total: result.total };
+  return name;
 }
 
-function cell(value: string) {
-  const safe = /^[\u0000-\u0020]*[=+\-@]/.test(value) ? `'${value}` : value;
-  return `"${safe.replace(/"/g, '""')}"`;
-}
-function downloadCsv(name: string, headers: string[], rows: ReportRow[]) {
-  const contents = [headers, ...rows.map((row) => headers.map((header) => row[header] ?? ''))].map((row) => row.map(cell).join(',')).join('\r\n');
-  const url = URL.createObjectURL(new Blob([`\uFEFF${contents}`], { type: 'text/csv;charset=utf-8' }));
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = `${name}-${new Date().toISOString().slice(0, 10)}.csv`;
-  link.click();
-  URL.revokeObjectURL(url);
-}
-function printReport(title: string, headers: string[], rows: ReportRow[]) {
-  const esc = (value: string) => value.replace(/[&<>"']/g, (character) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[character] ?? character);
-  const html = `<!doctype html><html><head><meta charset="utf-8"><title>${esc(title)}</title><style>body{font:13px system-ui,sans-serif;margin:36px;color:#24243a}h1{font-size:24px}table{width:100%;border-collapse:collapse;margin-top:24px}th,td{text-align:left;padding:10px;border-bottom:1px solid #eee}th{background:#f7f7fb}</style></head><body><h1>${esc(title)}</h1><p>${rows.length} records · prepared ${new Date().toLocaleDateString()}</p><table><thead><tr>${headers.map((header) => `<th>${esc(header)}</th>`).join('')}</tr></thead><tbody>${rows.map((row) => `<tr>${headers.map((header) => `<td>${esc(row[header] ?? '')}</td>`).join('')}</tr>`).join('')}</tbody></table><script>window.addEventListener('load',()=>setTimeout(()=>window.print(),200));</script></body></html>`;
-  const url = URL.createObjectURL(new Blob([html], { type: 'text/html' }));
-  const link = document.createElement('a');
-  link.href = url;
-  link.target = '_blank';
-  link.rel = 'noopener noreferrer';
-  link.click();
-  window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+function escapeXml(value: string): string {
+  return value.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '')
+    .replace(/[&<>"']/g, (character) => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;',
+  })[character] ?? character);
 }
 
-function buildReport(data: ReportData, type: ReportType): { title: string; headers: string[]; rows: ReportRow[] } {
-  const dept = (id: string | null) => data.departments.find((value) => value.Dept_ID === id)?.Dept_Name ?? '';
-  const job = (id: string | null) => data.titles.find((value) => value.Title_ID === id)?.Job_Title ?? '';
-  const person = (id: string) => {
-    const found = data.employees.find((value) => value.Employee_ID === id);
-    return found ? `${found.First_Name} ${found.Last_Name}` : id;
+function excelCell(value: unknown, reference: string): string {
+  if (typeof value === 'number' && Number.isFinite(value)) {
+    return `<c r="${reference}"><v>${value}</v></c>`;
+  }
+  if (typeof value === 'boolean') {
+    return `<c r="${reference}" t="b"><v>${value ? 1 : 0}</v></c>`;
+  }
+  const text = (value === null || value === undefined ? '' : String(value)).slice(0, 32767);
+  return `<c r="${reference}" t="inlineStr"><is><t xml:space="preserve">${escapeXml(text)}</t></is></c>`;
+}
+
+function createExcelFile(rows: unknown[][]): Blob {
+  const worksheetRows = rows.map((row, rowIndex) =>
+    `<row r="${rowIndex + 1}">${row.map((value, columnIndex) =>
+      excelCell(value, `${excelColumn(columnIndex)}${rowIndex + 1}`)).join('')}</row>`).join('');
+  const filterEnd = `${excelColumn(Math.max(0, (rows[4]?.length ?? 1) - 1))}${rows.length}`;
+  const files = {
+    '[Content_Types].xml': strToU8('<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>'),
+    '_rels/.rels': strToU8('<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>'),
+    'xl/workbook.xml': strToU8('<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Report" sheetId="1" r:id="rId1"/></sheets></workbook>'),
+    'xl/_rels/workbook.xml.rels': strToU8('<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/></Relationships>'),
+    'xl/worksheets/sheet1.xml': strToU8(`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>${worksheetRows}</sheetData><autoFilter ref="A5:${filterEnd}"/></worksheet>`),
   };
-  if (type === 'employees') {
-    const headers = ['Employee ID', 'First name', 'Last name', 'Email', 'Phone', 'Gender', 'Birth date', 'Joining date', 'Department', 'Job title', 'Manager ID', 'Employment status', 'Work location'];
-    return { title: 'Employee report', headers, rows: data.employees.map((e) => ({ 'Employee ID': e.Employee_ID, 'First name': e.First_Name, 'Last name': e.Last_Name, Email: e.Email, Phone: e.Phone_Number, Gender: e.Gender, 'Birth date': e.Date_of_Birth ?? '', 'Joining date': e.Date_of_Joining, Department: dept(e.Dept_ID), 'Job title': job(e.Title_ID), 'Manager ID': e.Manager_ID ?? '', 'Employment status': e.Employment_Status, 'Work location': e.Work_Location })) };
-  }
-  if (type === 'departments') {
-    const headers = ['Department ID', 'Department name', 'Budget', 'Location', 'Employee count'];
-    return { title: 'Department report', headers, rows: data.departments.map((d) => ({ 'Department ID': d.Dept_ID, 'Department name': d.Dept_Name, Budget: String(d.Budget), Location: d.Location, 'Employee count': data.departmentCounts[d.Dept_ID] === undefined ? 'Unavailable until the latest Supabase migration is applied' : String(data.departmentCounts[d.Dept_ID]) })) };
-  }
-  if (type === 'job-titles') {
-    const headers = ['Title ID', 'Job title', 'Minimum base salary', 'Maximum base salary', 'Employee count'];
-    return { title: 'Job title report', headers, rows: data.titles.map((j) => ({ 'Title ID': j.Title_ID, 'Job title': j.Job_Title, 'Minimum base salary': String(j.Base_Salary_Min), 'Maximum base salary': String(j.Base_Salary_Max), 'Employee count': data.titleCounts[j.Title_ID] === undefined ? 'Unavailable until the latest Supabase migration is applied' : String(data.titleCounts[j.Title_ID]) })) };
-  }
-  if (type === 'compensation') {
-    const headers = ['Employee ID', 'Employee', 'Record ID', 'Base salary', 'Bonus percentage', 'Medical allowance', 'Tax deduction', 'Net salary'];
-    return { title: 'Compensation report', headers, rows: data.compensation.map((s) => ({ 'Employee ID': s.Employee_ID, Employee: person(s.Employee_ID), 'Record ID': s.Record_ID, 'Base salary': formatCurrency(s.Base_Salary), 'Bonus percentage': `${s.Bonus_Percentage}%`, 'Medical allowance': formatCurrency(s.Medical_Allowance), 'Tax deduction': formatCurrency(s.Tax_Deduction), 'Net salary': formatCurrency(s.Net_Salary) })) };
-  }
-  const headers = ['Employee ID', 'Employee', 'Record ID', 'Total working days', 'Days present', 'Days absent', 'Paid leaves', 'Attendance percentage'];
-  return { title: 'Attendance and leave summary report', headers, rows: data.attendance.map((a) => ({ 'Employee ID': a.Employee_ID, Employee: person(a.Employee_ID), 'Record ID': a.Record_ID, 'Total working days': String(a.Total_Working_Days), 'Days present': String(a.Days_Present), 'Days absent': String(a.Days_Absent), 'Paid leaves': String(a.Paid_Leaves), 'Attendance percentage': `${a.Attendance_Percentage}%` })) };
+  return new Blob([zipSync(files)], { type: excelMimeType });
+}
+
+async function loadReportRows(definition: ResourceDefinition): Promise<DbRow[]> {
+  const reportRows: DbRow[] = [];
+  let total = 0;
+  let page = 0;
+  do {
+    const result = await resourceRepository.list(definition, {
+      page,
+      pageSize: 500,
+      search: '',
+      sortBy: definition.orderField,
+      sortDirection: 'desc',
+    });
+    reportRows.push(...result.rows);
+    total = result.total;
+    page += 1;
+    if (result.rows.length === 0 && reportRows.length < total) {
+      throw new Error('The report data could not be fully loaded. Please try again.');
+    }
+  } while (reportRows.length < total);
+  return reportRows;
+}
+
+function cellValue(value: unknown, locale: 'ur' | 'en', demo: boolean, t: (key: string) => string): string {
+  if (value === null || value === undefined) return '—';
+  if (typeof value === 'boolean') return t(value ? 'true' : 'false');
+  if (typeof value === 'object') return JSON.stringify(value);
+  return demo ? localizeDemoText(value, locale) : String(value);
 }
 
 export default function ReportsPage() {
-  const cache = useQueryClient();
-  const [type, setType] = useState<ReportType>('employees');
+  const { t, locale } = useI18n();
+  const { role } = useAuth();
+  const { mosqueId, mosques } = useMosqueScope();
+  const [selected, setSelected] = useState<ResourceDefinition | null>(null);
   const [page, setPage] = useState(0);
-  const [pageSize, setPageSize] = useState(25);
-  const [exporting, setExporting] = useState(false);
-  const [exportError, setExportError] = useState('');
-  const query = useQuery({
-    queryKey: ['reports', type, page, pageSize],
-    queryFn: () => loadReportData(type, page, pageSize),
+  const [rowsPerPage, setRowsPerPage] = useState(pageSize);
+  const [printing, setPrinting] = useState(false);
+  const demo = isLocalDemoEnabled();
+
+  useEffect(() => {
+    const resetPrinting = () => setPrinting(false);
+    window.addEventListener('afterprint', resetPrinting);
+    return () => window.removeEventListener('afterprint', resetPrinting);
+  }, []);
+
+  const groups = useMemo(() => {
+    const accessible = Object.values(resources).filter((definition, index, definitions) =>
+      reportGroups[definition.key]
+      && role !== null
+      && (definition.readRoles ?? definition.roles).includes(role)
+      && definitions.findIndex((other) => other.table === definition.table && other.titleKey === definition.titleKey) === index);
+    return groupOrder.map((group) => ({
+      ...group,
+      reports: accessible.filter((definition) => reportGroups[definition.key] === group.key),
+    })).filter((group) => group.reports.length > 0);
+  }, [role]);
+
+  const reportQuery = useQuery({
+    queryKey: ['report-data', mosqueId, role, selected?.table, selected?.titleKey],
+    queryFn: () => {
+      if (!selected) throw new Error(t('reportLoadFailed'));
+      return loadReportRows(selected);
+    },
+    enabled: Boolean(selected && mosqueId),
   });
+  const reportRows = reportQuery.data;
+  const reportError = reportQuery.error instanceof Error ? reportQuery.error.message : reportQuery.isError ? t('reportLoadFailed') : '';
+  const loadingReport = reportQuery.isLoading;
 
-  const report = useMemo(() => query.data ? buildReport(query.data, type) : { title: 'HRMS report', headers: [], rows: [] }, [query.data, type]);
-
-  const cards = [
-    ['SELECTED REPORT RECORDS', query.data?.total ?? 0],
-    ['ROWS ON THIS PAGE', report.rows.length],
-    ['DEPARTMENTS LOADED', query.data?.departments.length ?? 0],
-    ['JOB TITLES LOADED', query.data?.titles.length ?? 0],
-  ] as const;
-
-  async function exportCompleteReport(format: 'csv' | 'pdf') {
-    setExporting(true);
-    setExportError('');
-    try {
-      const allData = await cache.fetchQuery({
-        queryKey: ['reports', type, 'complete'],
-        queryFn: () => loadReportData(type, 0, 0, true),
-        staleTime: 60_000,
-      });
-      const completeReport = buildReport(allData, type);
-      if (format === 'csv') downloadCsv(completeReport.title.toLowerCase().replace(/[^a-z0-9]+/g, '-'), completeReport.headers, completeReport.rows);
-      else printReport(completeReport.title, completeReport.headers, completeReport.rows);
-    } catch (error: unknown) {
-      setExportError(displayError(error));
-    } finally {
-      setExporting(false);
-    }
+  function openReport(definition: ResourceDefinition) {
+    setSelected(definition);
+    setPage(0);
   }
 
-  return <Box className="page-enter">
-    <PageHeading eyebrow="A CLEARER PICTURE" title="Good data tells a story." description="Useful reports mapped directly to your five HRMS tables." />
-    <Grid container spacing={2} mb={3}>{cards.map(([label, value]) => <Grid size={{ xs: 6, lg: 3 }} key={label}><Card><CardContent><Typography variant="caption" color="text.secondary" fontWeight={700}>{label}</Typography><Typography variant="h4" mt={0.6}>{value}</Typography></CardContent></Card></Grid>)}</Grid>
-    <DataPanel title="Reports that respect your time." subtitle="Tables load one page at a time. Full reports are fetched only when you explicitly export or print." action={<Stack direction="row" gap={1}><Button size="small" variant="outlined" startIcon={<DownloadRounded />} disabled={query.isPending || exporting || report.rows.length === 0} onClick={() => void exportCompleteReport('csv')}>{exporting ? 'Preparing…' : 'Full CSV'}</Button><Button size="small" variant="contained" startIcon={<PrintRounded />} disabled={query.isPending || exporting || report.rows.length === 0} onClick={() => void exportCompleteReport('pdf')}>{exporting ? 'Preparing…' : 'Full PDF'}</Button></Stack>}>
-      {query.data?.migrationWarning && <Box px={2.5} pt={2}><Alert severity="info">Run the latest Supabase migration to enable indexed search and exact employee counts.</Alert></Box>}
-      <Stack p={2.5} pt={1.5}><TextField label="Report" select value={type} onChange={(event) => { setType(event.target.value as ReportType); setPage(0); setExportError(''); }} sx={{ width: { xs: '100%', sm: 260 } }}>{[['employees', 'Employees'], ['departments', 'Departments'], ['job-titles', 'Job titles'], ['compensation', 'Compensation'], ['attendance', 'Attendance and leave summaries']].map(([value, label]) => <MenuItem key={value} value={value}>{label}</MenuItem>)}</TextField></Stack>
-      {exportError && <Box px={2.5} pb={2}><ErrorState message={exportError} onRetry={() => void exportCompleteReport('csv')} /></Box>}
-      {query.isPending ? <LoadingState /> : query.error ? <Box px={2.5} pb={2}><ErrorState message={displayError(query.error)} onRetry={() => void query.refetch()} /></Box> : report.rows.length ? <><Stack direction="row" gap={1} alignItems="center" px={2.5} pb={1.5}><QueryStatsRounded fontSize="small" color="action" /><Typography variant="body2" color="text.secondary">{query.data?.total ?? report.rows.length} records · page {page + 1}. No dates or leave-approval history exist in the supplied database schema.</Typography></Stack><TableContainer sx={{ maxHeight: 470, overflowX: 'auto' }}><Table stickyHeader size="small" aria-label={report.title}><TableHead><TableRow>{report.headers.map((heading) => <TableCell key={heading} sx={{ bgcolor: '#fbfbfd', fontWeight: 700, whiteSpace: 'nowrap' }}>{heading}</TableCell>)}</TableRow></TableHead><TableBody>{report.rows.map((row, index) => <TableRow key={index} hover>{report.headers.map((heading) => <TableCell key={heading} sx={{ whiteSpace: 'nowrap' }}>{row[heading] || '—'}</TableCell>)}</TableRow>)}</TableBody></Table></TableContainer>{(type === 'employees' || type === 'compensation' || type === 'attendance') && <TablePagination component="div" count={query.data?.total ?? 0} page={page} onPageChange={(_event, nextPage) => setPage(nextPage)} rowsPerPage={pageSize} onRowsPerPageChange={(event) => { setPageSize(Number(event.target.value)); setPage(0); }} rowsPerPageOptions={[10, 25, 50]} labelRowsPerPage="Rows:" />}</> : <EmptyState title="A blank canvas, ready for insight." description="There aren’t any records for this report yet." />}
-    </DataPanel>
+  function closeReport() {
+    setSelected(null);
+  }
+
+  function exportExcel() {
+    if (!selected || !reportRows) return;
+    const columns = selected.columns;
+    const sheetRows = [
+      [t(selected.titleKey)],
+      [t('reportGenerated'), new Intl.DateTimeFormat(locale === 'ur' ? 'ur-PK' : 'en-PK', { dateStyle: 'medium' }).format(new Date())],
+      [t('totalRecords'), reportRows.length],
+      [],
+      columns.map((column) => t(column.labelKey)),
+      ...reportRows.map((row) => columns.map((column) => {
+        const value = row[column.key];
+        if (typeof value === 'string') return demo ? localizeDemoText(value, locale) : value;
+        return value === null || value === undefined ? '' : value;
+      })),
+    ];
+    const file = createExcelFile(sheetRows);
+    const url = URL.createObjectURL(file);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `${selected.key}-${new Date().toISOString().slice(0, 10)}.xlsx`;
+    link.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 0);
+  }
+
+  function printReport() {
+    setPrinting(true);
+    window.requestAnimationFrame(() => window.print());
+  }
+
+  const measureField = selected ? measureFields[selected.key] : undefined;
+  const measureTotal = measureField && reportRows
+    ? reportRows.reduce((sum, row) => sum + (Number(row[measureField]) || 0), 0)
+    : null;
+  const reportPageRows = reportRows?.slice(page * rowsPerPage, page * rowsPerPage + rowsPerPage) ?? [];
+  const mosqueName = mosques.find((mosque) => mosque.id === mosqueId)?.name ?? '';
+
+  return <Box className="page-enter report-dashboard">
+    <PageHeading title={t('reports')} description={t('reportsDescription')} />
+    {groups.length === 0 ? <Alert severity="info">{t('noReportsAvailable')}</Alert>
+      : <Stack spacing={1.5}>
+        {groups.map((group) => <Accordion key={group.key} defaultExpanded disableGutters variant="outlined" sx={{ borderRadius: '16px !important', overflow: 'hidden', '&:before': { display: 'none' } }}>
+          <AccordionSummary expandIcon={<ExpandMoreRounded />}>
+            <Stack direction="row" alignItems="center" spacing={1.25} minWidth={0}>
+              <Box color="primary.main" display="flex">{group.icon}</Box>
+              <Typography fontWeight={750}>{t(group.key)}</Typography>
+              <Chip size="small" label={group.reports.length} />
+            </Stack>
+          </AccordionSummary>
+          <AccordionDetails sx={{ pt: 0 }}>
+            <Grid container spacing={1.5}>
+              {group.reports.map((definition) => <Grid key={`${definition.table}:${definition.titleKey}`} size={{ xs: 12, sm: 6, lg: 4 }}>
+                <Card variant="outlined" sx={{ height: '100%', borderRadius: 3 }}>
+                  <CardContent sx={{ height: '100%', display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 1.25, p: { xs: 1.75, sm: 2.25 } }}>
+                    <Typography variant="h6" fontWeight={750} fontSize={{ xs: 16, sm: 18 }}>{t(definition.titleKey)}</Typography>
+                    <Typography variant="body2" color="text.secondary" flex={1}>{t(definition.descriptionKey)}</Typography>
+                    <Button fullWidth variant="contained" startIcon={<VisibilityRounded />} onClick={() => openReport(definition)}>
+                      {t('viewReport')}
+                    </Button>
+                  </CardContent>
+                </Card>
+              </Grid>)}
+            </Grid>
+          </AccordionDetails>
+        </Accordion>)}
+      </Stack>}
+
+    <Dialog
+      open={Boolean(selected)}
+      onClose={closeReport}
+      fullWidth
+      maxWidth="xl"
+      className="report-print-root"
+      slotProps={{ paper: { sx: { maxHeight: { xs: 'calc(100% - 24px)', sm: 'calc(100% - 64px)' } } } }}
+    >
+      <DialogTitle className="report-print-screen">
+        <Stack direction={{ xs: 'column', sm: 'row' }} justifyContent="space-between" alignItems={{ xs: 'stretch', sm: 'center' }} gap={1}>
+          <Box>
+            <Typography variant="h6" fontWeight={750}>{selected ? t(selected.titleKey) : ''}</Typography>
+            <Typography variant="body2" color="text.secondary">{mosqueName} · {t('reportGenerated')}: {new Intl.DateTimeFormat(locale === 'ur' ? 'ur-PK' : 'en-PK', { dateStyle: 'medium' }).format(new Date())}</Typography>
+          </Box>
+          <Stack direction="row" flexWrap="wrap" gap={1}>
+            <Button size="small" variant="outlined" startIcon={<DownloadRounded />} disabled={!reportRows || loadingReport} onClick={exportExcel}>{t('downloadExcel')}</Button>
+            <Button size="small" variant="outlined" startIcon={<PictureAsPdfRounded />} disabled={!reportRows || loadingReport} onClick={printReport}>{t('downloadPdf')}</Button>
+          </Stack>
+        </Stack>
+      </DialogTitle>
+      <DialogContent dividers sx={{ p: { xs: 1.25, sm: 2 } }}>
+        {loadingReport && <Box minHeight={180} display="grid" sx={{ placeItems: 'center' }}><CircularProgress /></Box>}
+        {reportError && <Alert severity="error">{reportError}</Alert>}
+        {!loadingReport && !reportError && selected && !mosqueId && <Alert severity="warning">{t('selectMosqueFirst')}</Alert>}
+        {!loadingReport && !reportError && reportRows && selected && <>
+          <Stack className="report-print-screen" direction="row" spacing={1} flexWrap="wrap" mb={1.5}>
+            <Chip label={`${t('totalRecords')}: ${reportRows.length.toLocaleString(locale === 'ur' ? 'ur-PK' : 'en-PK')}`} />
+            {measureTotal !== null && <Chip label={`${t('reportTotal')}: ${new Intl.NumberFormat(locale === 'ur' ? 'ur-PK' : 'en-PK', { style: 'currency', currency: import.meta.env.VITE_CURRENCY || 'PKR', maximumFractionDigits: 2 }).format(measureTotal)}`} />}
+          </Stack>
+          {reportRows.length === 0 ? <Alert severity="info">{t('reportEmpty')}</Alert> : <>
+            <TableContainer className="report-print-screen report-screen-table" sx={{ maxHeight: '58vh', border: '1px solid', borderColor: 'divider', borderRadius: 2 }}>
+              <Table size="small" stickyHeader>
+                <TableHead><TableRow>{selected.columns.map((column) => <TableCell key={column.key} sx={{ fontWeight: 750 }}>{t(column.labelKey)}</TableCell>)}</TableRow></TableHead>
+                <TableBody>{reportPageRows.map((row, index) => <TableRow key={String(row[selected.idField] ?? index)} hover>
+                  {selected.columns.map((column) => <TableCell key={column.key} sx={{ whiteSpace: 'nowrap' }}>{cellValue(row[column.key], locale, demo, t)}</TableCell>)}
+                </TableRow>)}</TableBody>
+              </Table>
+            </TableContainer>
+            <Box className="report-print-screen">
+              <TablePagination
+                component="div"
+                count={reportRows.length}
+                page={page}
+                onPageChange={(_, nextPage) => setPage(nextPage)}
+                rowsPerPage={rowsPerPage}
+                onRowsPerPageChange={(event) => { setRowsPerPage(Number(event.target.value)); setPage(0); }}
+                rowsPerPageOptions={[10, 25, 50, 100]}
+                labelRowsPerPage={t('rows')}
+              />
+            </Box>
+            {printing && <Box className="report-print-all">
+              <Typography variant="h6" fontWeight={750} mb={1}>{selected ? t(selected.titleKey) : ''}</Typography>
+              <Typography variant="body2" mb={1}>{mosqueName} · {t('totalRecords')}: {reportRows.length}</Typography>
+              <Table size="small">
+                <TableHead><TableRow>{selected.columns.map((column) => <TableCell key={column.key}>{t(column.labelKey)}</TableCell>)}</TableRow></TableHead>
+                <TableBody>{reportRows.map((row, index) => <TableRow key={String(row[selected.idField] ?? index)}>
+                  {selected.columns.map((column) => <TableCell key={column.key}>{cellValue(row[column.key], locale, demo, t)}</TableCell>)}
+                </TableRow>)}</TableBody>
+              </Table>
+            </Box>}
+          </>}
+        </>}
+      </DialogContent>
+      <DialogActions className="report-print-screen"><Button onClick={closeReport}>{t('close')}</Button></DialogActions>
+    </Dialog>
+    <GlobalStyles styles={{
+      '.report-print-all': { display: 'none' },
+      '@page': { size: 'landscape', margin: '10mm' },
+      '@media print': {
+        'body *': { visibility: 'hidden !important' },
+        '.report-print-root, .report-print-root *': { visibility: 'visible !important' },
+        '.report-print-root': { position: 'absolute !important', inset: '0 !important', width: '100% !important', display: 'block !important' },
+        '.report-print-root .MuiDialog-container': { display: 'block !important', height: 'auto !important' },
+        '.report-print-root .MuiDialog-paper': { width: '100% !important', maxWidth: 'none !important', maxHeight: 'none !important', margin: '0 !important', overflow: 'visible !important', boxShadow: 'none !important' },
+        '.report-print-root .MuiDialogContent-root': { overflow: 'visible !important', padding: '0 !important' },
+        '.report-print-root .report-print-screen': { display: 'none !important' },
+        '.report-print-root .report-print-all': { display: 'block !important' },
+        '.MuiBackdrop-root': { display: 'none !important' },
+        'tr': { breakInside: 'avoid' },
+      },
+    }} />
   </Box>;
 }
