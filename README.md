@@ -4,7 +4,7 @@ A separate, bilingual Urdu/English masjid operations app built with React, TypeS
 
 This app uses a **separate Supabase project**. It does not connect to or modify the HRMS project or its `.env.local`.
 
-Operational records are scoped to a registered mosque, including staff, tenants, rental properties and leases, attendance, finance, banking, programs, legal matters, announcements, and member accounts. The workspace mosque selector controls forms, lists, and dashboard summaries; database policies and relationship constraints enforce mosque access and prevent linking records across mosques. A staff member or worshipper has one mosque record.
+Operational records are scoped to a registered mosque, including staff, tenants, rental properties and leases, attendance, finance, banking, programs, legal matters, announcements, and member accounts. The side-menu mosque selector searches the mosque name, its unique auto-generated code, address, and full country/province administrative path, and controls forms, lists, and dashboard summaries; database policies and relationship constraints enforce mosque access and prevent linking records across mosques. The separate registration number remains the official registration reference. A staff member or worshipper has one mosque record.
 
 ## Local setup
 
@@ -25,6 +25,9 @@ Operational records are scoped to a registered mosque, including staff, tenants,
    - `supabase/migrations/20261109170000_mosque_committee_pledges.sql`
    - `supabase/migrations/20261110120000_committee_member_history.sql`
    - `supabase/migrations/20261111120000_mosque_scoping_and_staff_interviews.sql`
+   - `supabase/migrations/20261202190000_mosque_option_locations.sql`
+   - `supabase/migrations/20261204180000_masjid_feedback.sql`
+   - `supabase/migrations/20261205020000_masjid_feedback_committee_visibility.sql`
    
    The last migration backfills unassigned legacy records only when exactly one mosque is registered. If multiple mosques are already registered, select the correct target by adding `set local app.masjid_id = '<registered-mosque-uuid>';` immediately after `begin;` in that migration before running it. It preserves records that already have a mosque link, associates an assigned imam with that mosque, and stops on duplicate imam assignments or incompatible parent relationships instead of guessing. Do not rerun earlier migrations.
 4. Create the first user in Supabase Authentication. Promote only that trusted account to administrator by running the following in the project's SQL Editor, replacing the email:
@@ -43,7 +46,22 @@ Operational records are scoped to a registered mosque, including staff, tenants,
    npm run dev
    ```
 
+6. Link the Supabase CLI to this project and deploy the administrator-only member-account function:
+
+   ```powershell
+   supabase link --project-ref <project-ref>
+   supabase functions deploy manage-masjid-members
+   ```
+
+   The function is required to list member accounts and send invitations. Apply the latest mosque-location migration from Step 3 as well to enable country/province search and automatic mosque codes. The function's service-role key must remain configured only in Supabase and must never be added to the browser app.
+
 `supabase/seed.sql` contains fictional development records. Run it only after migrations and after registering exactly one mosque, or set `app.masjid_id` at the start of the seed script to choose the target.
+
+Use **Load local demo** from the workspace account menu to inspect up to 100 fictional records in each operational list and 100 sample mosque choices searchable by name, code, country, or province. These records are generated in browser storage only and never inserted into Supabase. Turn local demo off and on to regenerate the sample set.
+
+The workspace navigation keeps **All forms** as the single entry point for new records. It includes role-appropriate operational, finance, community and administration forms with direct links to start an entry. Long resource forms, mosque registration, administrative areas, staff interviews, bank transfers and member invitations use validated **Next / Back** steps; values remain in the form while moving between steps.
+
+The **Feedback** form is available to every signed-in role. The relevant committee can read all feedback for its mosque. Imam/staff feedback is routed to the active committee supervisor's account when its email matches the invited committee account; otherwise the committee role can respond. Mosque-administration feedback goes to the committee, while committee/other feedback goes to the mosque manager. Users can read their own submissions and feedback routed to them within their mosque scope. The `admin` (super admin) role can read and respond across all mosques. Replies and status changes are stored with the feedback; database row-level security enforces these limits.
 
 ## GitHub Pages deployment
 
@@ -75,7 +93,7 @@ The **Mosque registry** stores registration details, administrative location, as
 
 The **Masjid committees** section links each committee term to a registered masjid. To register people, open the committee's **Manage roster** and choose **Add candidate / member**; record an interview using that candidate's row action before marking them appointed. The interview form records at least two panel members and asks every candidate the same seven suggested questions: relevant community/committee experience; transparent record-keeping and conflicts of interest; representing different community members; resolving disagreements fairly; availability/responsibilities; supporting the mosque's mission, following approved policy and raising disagreements appropriately; and planning, tracking and completing assigned work on time. It also stores answers, an assessment and a recommendation. Committee terms support one supervisor, 5–7 appointed members, contact/address details, optional CNIC, term dates, department responsibilities and internal authority labels. The committee history search matches full CNIC (digits, optional hyphens), phone or name and lists every matching service term; CNIC is masked in result and roster displays. CNIC is sensitive personal data: collect it only when operationally necessary, restrict access to Admin/Masjid Manager, and do not export or share it unnecessarily. A renewal carries a recorded CNIC to the new candidate record. Performance reviews are append-only and capture the review period, rating, completed and pending work, achievements, follow-up notes and reviewer. Activation is enforced by PostgreSQL: the term must include today, each active person must have a suitable/conditional interview, and the active roster must contain exactly one supervisor and 5–7 members. Renewal creates a draft for the next term and copies the prior active roster as candidates; members must be interviewed and appointed again. The former committee remains active until the replacement is activated, at which point its term ends the day before the new term. Committee interview and performance records are read-only after creation and committee history is not hard-deleted. Active members can have a voluntary pledge prepared, printed, and recorded with its exact text, affirmation date and witness names; pledge records are read-only and available to Admin/Masjid Manager only. The draft covers honest community service, integrity, privacy, conflict disclosure, authority limits, and completing/handing over assigned work. It is not legal advice or a substitute for the mosque constitution; review it locally and do not require a religious oath without the member's consent and appropriate advice. Responsibility and authority labels are an internal register only; they do not grant application access or bank-signing authority. Local demo people and interviews are fictional and remain in browser storage.
 
-After applying all ten migrations, deploy the Edge Function from this directory using the Supabase CLI:
+After applying all migrations listed above, deploy the Edge Function from this directory using the Supabase CLI:
 
 ```powershell
 supabase login
