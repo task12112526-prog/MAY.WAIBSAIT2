@@ -1,7 +1,7 @@
 import { useMemo, useState, type ReactNode } from 'react';
 import {
   AddCircleOutlineRounded, AccountBalanceRounded, AssignmentRounded, BadgeRounded, MosqueRounded,
-  PeopleAltRounded, SearchRounded, VolunteerActivismRounded,
+  FeedbackRounded, PeopleAltRounded, SearchRounded, VolunteerActivismRounded,
 } from '@mui/icons-material';
 import { Alert, Box, Button, Card, CardContent, Grid, Stack, TextField, Typography } from '@mui/material';
 import { Link } from 'react-router-dom';
@@ -57,6 +57,7 @@ const resourcePaths: Record<string, string> = {
 };
 
 const specialItems: FormMenuItem[] = [
+  { titleKey: 'feedback', descriptionKey: 'feedbackDescription', path: '/feedback', roles: ['admin', 'mosque_manager', 'accountant', 'property_manager', 'imam', 'committee', 'tenant', 'worshipper'], icon: <FeedbackRounded />, group: 'community' },
   { titleKey: 'registerMosque', descriptionKey: 'mosqueRegistryDescription', path: '/mosques?new=mosque', roles: ['admin', 'mosque_manager'], icon: <MosqueRounded />, group: 'administration' },
   { titleKey: 'addAdministrativeArea', descriptionKey: 'administrativeAreasNotice', path: '/mosques?tab=areas&new=area', roles: ['admin', 'mosque_manager'], icon: <MosqueRounded />, group: 'administration' },
   { titleKey: 'recordInterview', descriptionKey: 'staffInterviewsDescription', path: '/staff-interviews', roles: ['admin', 'mosque_manager'], icon: <BadgeRounded />, group: 'staffGroup' },

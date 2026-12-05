@@ -20,6 +20,7 @@ const MosqueCommitteesPage = lazy(() => import('./features/committees/MosqueComm
 const StaffInterviewsPage = lazy(() => import('./features/staff/StaffInterviewsPage'));
 const FormsPage = lazy(() => import('./features/forms/FormsPage'));
 const ReportsPage = lazy(() => import('./features/reports/ReportsPage'));
+const FeedbackPage = lazy(() => import('./features/feedback/FeedbackPage'));
 
 function LoadingScreen() {
   return <Box minHeight="100vh" display="grid" sx={{ placeItems: 'center' }}><CircularProgress /></Box>;
@@ -48,6 +49,7 @@ function AppRoutes() {
       <Route index element={<DashboardPage />} />
       <Route path="forms" element={<FormsPage />} />
       <Route path="reports" element={<ReportsPage />} />
+      <Route path="feedback" element={<FeedbackPage />} />
       <Route path="staff" element={<ResourcePage definition={resources.staff} />} />
       <Route path="staff-interviews" element={<StaffInterviewsPage />} />
       <Route path="properties" element={<ResourcePage definition={resources.properties} />} />

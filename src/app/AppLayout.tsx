@@ -2,7 +2,7 @@ import { useState, type ReactNode } from 'react';
 import {
   AccountBalanceRounded, AccountBalanceWalletRounded, ArticleRounded, AssignmentRounded, BadgeRounded,
   AccountTreeRounded, AssessmentRounded, CalendarMonthRounded, CampaignRounded, DashboardRounded, GroupsRounded,
-  GavelRounded, HomeWorkRounded, LogoutRounded, MenuRounded, MosqueRounded, PeopleAltRounded,
+  FeedbackRounded, GavelRounded, HomeWorkRounded, LogoutRounded, MenuRounded, MosqueRounded, PeopleAltRounded,
   PaymentsRounded, PersonAddAltRounded, PlaceRounded, ReceiptLongRounded, RequestQuoteRounded, ScheduleRounded, SearchRounded,
   VolunteerActivismRounded, WaterDropRounded, WorkHistoryRounded,
 } from '@mui/icons-material';
@@ -52,6 +52,7 @@ const navGroups: NavGroup[] = [
     { path: '/staff-payments', label: 'staffPayments', icon: <PaymentsRounded />, roles: finance },
   ] },
   { title: 'community', items: [
+    { path: '/feedback', label: 'feedback', icon: <FeedbackRounded />, roles: allRoles },
     { path: '/prayer-times', label: 'prayer-times', icon: <ScheduleRounded />, roles: allRoles },
     { path: '/attendance', label: 'attendance', icon: <GroupsRounded />, roles: community },
     { path: '/worshippers', label: 'worshippers', icon: <PeopleAltRounded />, roles: community },
@@ -78,7 +79,7 @@ function WorkspaceSidebar({ onNavigate }: { onNavigate: () => void }) {
   const visibleGroups = navGroups
     .map((group) => ({ ...group, items: group.items.filter((item) =>
       role && item.roles.includes(role)
-      && (item.path === '/' || item.path === '/forms' || item.path === '/reports' || item.path === '/members')) }))
+      && (item.path === '/' || item.path === '/forms' || item.path === '/reports' || item.path === '/feedback' || item.path === '/members')) }))
     .filter((group) => group.items.length);
   const selectedMosque = mosques.find((mosque) => mosque.id === mosqueId) ?? null;
 
